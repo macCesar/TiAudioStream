@@ -64,6 +64,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 import org.json.JSONArray;
@@ -93,6 +94,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 	// Intent extras
 	public static final String EXTRA_URL = "url";
 	public static final String EXTRA_IS_LIVE = "isLive";
+	public static final String EXTRA_PLAYBACK_ID = "playbackId";
 	public static final String EXTRA_TITLE = "title";
 	public static final String EXTRA_ARTIST = "artist";
 	public static final String EXTRA_ARTWORK_URL = "artworkUrl";
@@ -157,6 +159,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 	        // property; read when the player is built, so set it before the first play.
 	        static volatile boolean sAllowCrossProtocolRedirects = true;
 	        private String currentUrl;
+	        private String currentPlaybackId;
 		private String currentMimeType;
 		private static final class PlaybackSource {
 			final String url;
@@ -225,6 +228,9 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 	// Executor for background tasks
 	private ExecutorService executor;
 	private Handler mainHandler;
+	// Only accessed on the player thread (the main looper).
+	private static MediaPlaybackService activeService;
+	private static final Handler PLAYBACK_HANDLER = new Handler(Looper.getMainLooper());
 	private final ExecutorService playlistExecutor = Executors.newSingleThreadExecutor();
 	private Future<?> playlistTask;
 	private HttpURLConnection playlistConnection;
@@ -286,6 +292,8 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 	private Player.Listener playerListener;
 	private Player.Listener createPlayerListener(final long generation)
 	{
+		final String playbackId = currentPlaybackId;
+		final boolean live = isLive;
 		return new Player.Listener() {
 		@Override
 		public void onPlaybackStateChanged(int playbackState)
@@ -316,6 +324,9 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 					if (org.appcelerator.kroll.common.TiConfig.LOGD) DiagnosticLog.d(LCAT, "Player state: ENDED");
 					updatePlaybackState(PlaybackStateCompat.STATE_STOPPED);
 					AudiostreamModule.fireState("stopped");
+					if (!live && player != null) {
+						AudiostreamModule.fireEnded(playbackId, player.getCurrentPosition(), player.getDuration());
+					}
 					break;
 
 				                                case Player.STATE_IDLE:
@@ -614,6 +625,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 	public void onCreate()
 	{
 		super.onCreate();
+		activeService = this;
 		if (org.appcelerator.kroll.common.TiConfig.LOGD) DiagnosticLog.d(LCAT, "Service created");
 
 		executor = Executors.newFixedThreadPool(3);
@@ -637,6 +649,35 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 			updateMediaSessionMetadata();
 			updatePlaybackState(PlaybackStateCompat.STATE_PAUSED);
 		}
+	}
+
+	static void withPlayback(String playbackId, Consumer<MediaPlaybackService> action)
+	{
+		if (playbackId == null) return;
+		PLAYBACK_HANDLER.post(() -> {
+			MediaPlaybackService service = activeService;
+			if (service != null && service.player != null && !service.isLive && !service.playlistPending
+				&& playbackId.equals(service.currentPlaybackId) && service.player.getCurrentMediaItem() != null) {
+				action.accept(service);
+			}
+		});
+	}
+
+	private boolean canSeek()
+	{
+		return player.getDuration() > 0 && player.isCurrentMediaItemSeekable()
+			&& player.getPlaybackState() != Player.STATE_IDLE && player.getPlaybackState() != Player.STATE_ENDED;
+	}
+
+	void publishPlaybackProgress()
+	{
+		AudiostreamModule.firePlaybackProgress(currentPlaybackId, player.getCurrentPosition(), player.getDuration(), canSeek());
+	}
+
+	void seekTo(long positionMs)
+	{
+		if (canSeek()) player.seekTo(Math.min(positionMs, player.getDuration()));
+		publishPlaybackProgress();
 	}
 
 	private void initializePlayer()
@@ -914,6 +955,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 	private void handleSetStream(Intent intent)
 	{
 		currentUrl = intent.getStringExtra(EXTRA_URL);
+		currentPlaybackId = intent.getStringExtra(EXTRA_PLAYBACK_ID);
 		currentMimeType = null;
 		isLive = intent.getBooleanExtra(EXTRA_IS_LIVE, true);
 		autoUpdateMetadata = intent.getBooleanExtra(EXTRA_AUTO_UPDATE_METADATA, true);
@@ -1335,6 +1377,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 			return;
 		}
 		currentUrl = streamUrl;
+		currentPlaybackId = null;
 		currentMimeType = null;
 		isLive = getStationBoolean(station, "isLive", true);
 		currentTitle = getStationString(station, "title", getStationString(station, "programName", localized("ti_audiostream_live_stream", "Live Stream")));
@@ -1456,6 +1499,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 		persistCurrentAutomotiveStation();
 
 		currentUrl = streamUrl;
+		currentPlaybackId = null;
 		currentMimeType = null;
 		isLive = getStationBoolean(station, "isLive", true);
 		currentTitle = getStationString(station, "title", getStationString(station, "programName", localized("ti_audiostream_live_stream", "Live Stream")));
@@ -2446,6 +2490,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 	public void onDestroy()
 	{
 		serviceDestroyed = true;
+		if (activeService == this) activeService = null;
 		cancelPlaylistResolution();
 		playlistExecutor.shutdownNow();
 		if (org.appcelerator.kroll.common.TiConfig.LOGD) DiagnosticLog.d(LCAT, "Service destroyed");

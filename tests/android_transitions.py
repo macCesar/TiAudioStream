@@ -20,6 +20,8 @@ java=java.replace('static void e(String a,String b){}', 'static int errors;stati
 java=java.replace('static List<String> events=new ArrayList<>();', 'static final int REMOTE_CONTROL_PLAY=1,REMOTE_CONTROL_STOP=3;static int remotes;static void fireRemoteControl(int n){remotes++;} static List<String> events=new ArrayList<>();')
 java=java.replace('boolean playing; int prepared;', 'boolean playing; int prepared; int state=1; MediaItem item;')
 java=java.replace('int getPlaybackState(){return STATE_IDLE;}', 'int getPlaybackState(){return state;}')
+java=java.replace('int getPlaybackState(){return state;}', 'int getPlaybackState(){return state;} long getCurrentPosition(){return 2000;} long getDuration(){return 2000;}')
+java=java.replace('static List<String> events=new ArrayList<>();', 'static List<String> events=new ArrayList<>(); static String endedId; static void fireEnded(String id,long position,long duration){endedId=id;}')
 java=java.replace('void clearMediaItems(){}','void clearMediaItems(){item=null;state=1;}')
 java=java.replace('void setMediaItem(MediaItem item){}','void setMediaItem(MediaItem value){item=value;}')
 java=java.replace('class MediaItem {static class Builder {','class MediaItem {String url;static class Builder {String url;')
@@ -32,7 +34,7 @@ java+='''
  boolean sessionPublishedToSystemUi,systemController;boolean isSystemUiController(){return systemController;}
  boolean resumeOnFocusGain;long generation;static class Bundle {} static class JSONObject {String url;JSONObject(String u){url=u;}}
  static final String RESUME_MEDIA_ID="resume";JSONObject currentAutomotiveStation;
- static final String EXTRA_URL="url",EXTRA_IS_LIVE="live",EXTRA_AUTO_UPDATE_METADATA="auto",EXTRA_TITLE="title",
+ static final String EXTRA_URL="url",EXTRA_PLAYBACK_ID="playbackId",EXTRA_IS_LIVE="live",EXTRA_AUTO_UPDATE_METADATA="auto",EXTRA_TITLE="title",
   EXTRA_ARTIST="artist",EXTRA_ARTWORK_URL="art",EXTRA_METADATA_RULES="rules";
  static class Intent {
   String url;Intent(String url){this.url=url;}
@@ -40,7 +42,7 @@ java+='''
   boolean getBooleanExtra(String key,boolean fallback){return fallback;}
   boolean hasExtra(String key){return false;}
  }
- String currentTitle,currentArtist;boolean autoUpdateMetadata;
+ String currentTitle,currentArtist,currentPlaybackId,playbackId;boolean autoUpdateMetadata,live=true;
  void handleSetMetadataRules(Intent intent){}
  JSONObject findAutomotiveStation(String id){return new JSONObject(id);}
  void seedPlaybackFieldsFromStation(JSONObject station){currentUrl=station.url;}
@@ -87,8 +89,12 @@ java+=r'''
  p.playbackRequested=false;p.player.playing=true;p.setMediaItemAndPrepare("https://fixture/paused.mp3");
  check(!p.player.playing,"configuration while paused clears an inherited Media3 play request");
  p.playerListener=p;p.playbackRequested=true;
+ p.live=false;p.playbackId="track-1";
  p.player.playing=false;p.player.state=Player.STATE_ENDED;p.onPlaybackStateChanged(Player.STATE_ENDED);
  check(!p.playbackRequested&&p.sessionState==PlaybackStateCompat.STATE_STOPPED,"finite EOF clears play intent and leaves resumable stopped controls");
+ check("track-1".equals(AudiostreamModule.endedId),"finite EOF reports the active playback ID");
+ p.live=true;AudiostreamModule.endedId=null;p.onPlaybackStateChanged(Player.STATE_ENDED);
+ check(AudiostreamModule.endedId==null,"live EOF does not signal completion of a finite track");
  p.systemController=true;p.sessionPublishedToSystemUi=false;p.playbackRequested=true;p.controlsVisible=true;int remotes=AudiostreamModule.remotes;p.onStop();
  check(p.playbackRequested&&AudiostreamModule.remotes==remotes,"retired SystemUI card cannot cancel an unpublished session or emit a remote Stop");
  p.systemController=false;p.onStop();check(!p.playbackRequested,"other controllers can cancel initial buffering");

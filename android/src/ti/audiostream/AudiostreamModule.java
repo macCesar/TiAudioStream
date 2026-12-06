@@ -252,6 +252,7 @@ public class AudiostreamModule extends KrollModule
 		intent.setAction(MediaPlaybackService.ACTION_SET_STREAM);
 		intent.putExtra(MediaPlaybackService.EXTRA_URL, url);
 		intent.putExtra(MediaPlaybackService.EXTRA_IS_LIVE, isLive);
+		intent.putExtra(MediaPlaybackService.EXTRA_PLAYBACK_ID, TiConvert.toString(args.get("playbackId"), null));
 		intent.putExtra(MediaPlaybackService.EXTRA_AUTO_UPDATE_METADATA, autoUpdateMetadata);
 
 		if (args.containsKey("title")) {
@@ -363,6 +364,22 @@ public class AudiostreamModule extends KrollModule
 		intent.putExtra(MediaPlaybackService.EXTRA_HARD_STOP, hardStop);
 
 		startServiceSafely(intent);
+	}
+
+	@Kroll.method
+	public void requestPlaybackProgress(String playbackId)
+	{
+		MediaPlaybackService.withPlayback(playbackId, MediaPlaybackService::publishPlaybackProgress);
+	}
+
+	@Kroll.method
+	public void seekTo(KrollDict args)
+	{
+		if (args == null || !(args.get("positionMs") instanceof Number)) return;
+		double positionMs = ((Number) args.get("positionMs")).doubleValue();
+		if (!Double.isFinite(positionMs) || positionMs < 0) return;
+		String playbackId = TiConvert.toString(args.get("playbackId"), null);
+		MediaPlaybackService.withPlayback(playbackId, service -> service.seekTo(Math.round(positionMs)));
 	}
 
 	/**
@@ -615,6 +632,29 @@ public class AudiostreamModule extends KrollModule
 		if (DBG) {
 			if (DBG) DiagnosticLog.d(LCAT, "State event fired: " + state);
 		}
+	}
+
+	static void firePlaybackProgress(String playbackId, long positionMs, long durationMs, boolean seekable)
+	{
+		if (activeModule == null || !activeModule.hasListeners("playbackprogress")) return;
+
+		KrollDict event = new KrollDict();
+		event.put("playbackId", playbackId);
+		event.put("positionMs", positionMs);
+		if (durationMs > 0) event.put("durationMs", durationMs);
+		event.put("seekable", seekable);
+		activeModule.fireEvent("playbackprogress", event);
+	}
+
+	static void fireEnded(String playbackId, long positionMs, long durationMs)
+	{
+		if (activeModule == null || !activeModule.hasListeners("ended")) return;
+
+		KrollDict event = new KrollDict();
+		if (playbackId != null) event.put("playbackId", playbackId);
+		event.put("positionMs", positionMs);
+		if (durationMs >= 0) event.put("durationMs", durationMs);
+		activeModule.fireEvent("ended", event);
 	}
 
 	/**

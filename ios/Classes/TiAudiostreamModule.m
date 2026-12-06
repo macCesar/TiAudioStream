@@ -19,6 +19,7 @@
 #import <ImageIO/ImageIO.h>
 #import <MediaPlayer/MediaPlayer.h>
 #import <objc/runtime.h>
+#import <math.h>
 
 static UISceneConfiguration *TiAudiostream_configurationForConnecting(id self, SEL _cmd,
     UIApplication *application,
@@ -102,6 +103,8 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
   AVPlayerItemMetadataOutput *_metadataOutput;
   BOOL _isLive;
   NSString *_currentURL;
+  NSString *_currentPlaybackId;
+  NSString *_preparedPlaybackId;
   // URL the loaded _currentItem was built from. setStream() defers preparation while
   // nothing plays, so _currentURL can point at a station the loaded item is NOT for.
   NSString *_preparedURL;
@@ -224,7 +227,9 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
     return;
   }
 
-  BOOL forceReload = [TiUtils boolValue:@"force" properties:args def:NO];
+  NSString *playbackId = [TiUtils stringValue:@"playbackId" properties:args];
+  BOOL playbackIdChanged = (_currentPlaybackId || playbackId) && ![_currentPlaybackId isEqualToString:playbackId];
+  BOOL forceReload = playbackIdChanged || [TiUtils boolValue:@"force" properties:args def:NO];
   BOOL sameURL = _currentURL.length > 0 && [requestedURL isEqualToString:_currentURL];
   BOOL hasReusableItem = sameURL && !forceReload &&
     (_prepareInProgress || (_currentItem && _currentItem.status != AVPlayerItemStatusFailed));
@@ -247,6 +252,7 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
 #endif
   }
   _currentURL = requestedURL;
+  _currentPlaybackId = [playbackId copy];
   _isLive = [TiUtils boolValue:@"isLive" properties:args def:YES];
   BOOL autoUpdate = [TiUtils boolValue:@"autoUpdateMetadata" properties:args def:YES];
   if (_autoUpdateMetadata != autoUpdate) _automaticMetadataGeneration++;
@@ -447,6 +453,61 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
                                  withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
                                        error:nil];
 #endif
+}
+
+- (BOOL)hasFinitePlayback:(NSString *)playbackId
+{
+  return playbackId.length > 0 && !_isLive && !_stopped && _currentItem && _player.currentItem == _currentItem
+    && [_preparedURL isEqualToString:_currentURL] && [_preparedPlaybackId isEqualToString:playbackId]
+    && [_currentPlaybackId isEqualToString:playbackId];
+}
+
+- (BOOL)canSeek
+{
+  CMTime duration = _currentItem.duration;
+  return _currentItem.status == AVPlayerItemStatusReadyToPlay && _currentItem.seekableTimeRanges.count > 0
+    && CMTIME_IS_NUMERIC(duration) && duration.value > 0;
+}
+
+- (void)publishPlaybackProgress:(NSString *)playbackId
+{
+  if (![self hasFinitePlayback:playbackId]) return;
+  NSMutableDictionary *event = [@{@"playbackId": playbackId, @"seekable": @([self canSeek])} mutableCopy];
+  CMTime position = _currentItem.currentTime;
+  CMTime duration = _currentItem.duration;
+  if (CMTIME_IS_NUMERIC(position)) event[@"positionMs"] = @(CMTimeGetSeconds(position) * 1000);
+  if (CMTIME_IS_NUMERIC(duration) && duration.value > 0) event[@"durationMs"] = @(CMTimeGetSeconds(duration) * 1000);
+  [self fireEvent:@"playbackprogress" withObject:event];
+}
+
+- (void)requestPlaybackProgress:(id)args
+{
+  ENSURE_SINGLE_ARG(args, NSString);
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [self publishPlaybackProgress:args];
+  });
+}
+
+- (void)seekTo:(id)args
+{
+  ENSURE_SINGLE_ARG(args, NSDictionary);
+  NSString *playbackId = [TiUtils stringValue:@"playbackId" properties:args];
+  NSNumber *value = args[@"positionMs"];
+  if (![value isKindOfClass:[NSNumber class]] || !isfinite(value.doubleValue) || value.doubleValue < 0) return;
+
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (![self hasFinitePlayback:playbackId]) return;
+    if (![self canSeek]) {
+      [self publishPlaybackProgress:playbackId];
+      return;
+    }
+    CMTime target = CMTimeMakeWithSeconds(MIN(value.doubleValue / 1000, CMTimeGetSeconds(self->_currentItem.duration)), 1000);
+    [self->_player seekToTime:target toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
+      dispatch_async(dispatch_get_main_queue(), ^{
+        if (finished) [self publishPlaybackProgress:playbackId];
+      });
+    }];
+  });
 }
 
 - (void)hardStop:(id)unused
@@ -824,6 +885,7 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
     self->_prepareInProgress = NO;
     self->_preparingURL = nil;
     self->_preparedURL = urlString;
+    self->_preparedPlaybackId = self->_currentPlaybackId;
     self->_currentItem = newItem;
     [self->_currentItem addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionNew context:nil];
 
@@ -2189,6 +2251,10 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
 - (void)handlePlaybackEnded:(NSNotification *)notification
 {
   if (_stopped || notification.object != _currentItem || ![_preparedURL isEqualToString:_currentURL]) return;
+  NSString *playbackId = _preparedPlaybackId;
+  if ((playbackId || _currentPlaybackId) && ![playbackId isEqualToString:_currentPlaybackId]) return;
+  BOOL live = _isLive;
+  AVPlayerItem *item = _currentItem;
   _preparedURL = nil; // start() must build a fresh item instead of resuming at EOF.
   _playRequested = NO;
   _pendingPlay = NO;
@@ -2198,6 +2264,15 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
   [self setPlaybackState:MPNowPlayingPlaybackStateStopped];
   [self updateNowPlaying];
   [[NSNotificationCenter defaultCenter] postNotificationName:TiAudiostreamAutomotiveStationsDidChangeNotification object:nil];
+  if (!live) {
+    NSMutableDictionary *event = [NSMutableDictionary dictionary];
+    if (playbackId) event[@"playbackId"] = playbackId;
+    CMTime position = item.currentTime;
+    CMTime duration = item.duration;
+    if (CMTIME_IS_NUMERIC(position)) event[@"positionMs"] = @(CMTimeGetSeconds(position) * 1000);
+    if (CMTIME_IS_NUMERIC(duration)) event[@"durationMs"] = @(CMTimeGetSeconds(duration) * 1000);
+    [self fireEvent:@"ended" withObject:event];
+  }
 }
 
 - (void)handleErrorLogEntry:(NSNotification *)notification

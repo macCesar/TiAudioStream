@@ -80,13 +80,15 @@ static UIImage *TiAudiostreamDecodeArtwork(NSData *data){return [UIImage imageWi
  NSArray *_titleRules,*_artistRules;NSUInteger _artworkGeneration, _automaticMetadataGeneration;
  int _retryCount,_maxRetries;double _retryDelay;NSTimer *_retryTimer;
  int starts,prepares,publishes,events;
- NSString *capturedTitle,*capturedArtist;
+ NSString *capturedTitle,*capturedArtist,*_currentPlaybackId,*_preparedPlaybackId;
+ NSDictionary *lastEnded;
 }
 -(void)handlePlaybackEnded:(NSNotification*)n;-(void)metadataOutput:(AVPlayerItemMetadataOutput*)output didOutputTimedMetadataGroups:(NSArray*)groups fromPlayerItemTrack:(AVPlayerItemTrack*)track;
 -(void)setMetadata:(id)args;-(void)setMetadataRules:(id)args;-(BOOL)hasNowPlayingPublishIntent;
 -(void)primeSystemAudioOwnershipForPlaybackStart;-(void)ensureCarPlayOwnershipSessionForReason:(NSString*)r;-(void)activateNowPlayingSessionIfPossible;
 -(void)hardStop:(id)x;-(BOOL)isRetryablePlaybackError:(NSError*)error;-(void)start:(id)x;-(void)updateNowPlaying;-(NSString*)timeControlStatusName:(AVPlayerTimeControlStatus)s;
 -(void)prepareCurrentStreamItem;-(void)fireState:(NSString*)s;
+-(void)fireEvent:(NSString*)name withObject:(NSDictionary*)payload;
 -(void)setPlaybackState:(NSInteger)s;-(NSArray*)activeNowPlayingInfoCenters;-(void)reportTerminalPlaybackErrorOnce:(NSString*)s;-(void)fireError:(NSString*)s;
 -(NSString*)applyRules:(NSArray*)rules toString:(NSString*)input;
 -(void)emitMetadataIfChangedWithTitle:(NSString*)t artist:(NSString*)a artwork:(NSString*)art raw:(NSDictionary*)r;
@@ -103,6 +105,7 @@ static UIImage *TiAudiostreamDecodeArtwork(NSData *data){return [UIImage imageWi
 -(NSString*)timeControlStatusName:(AVPlayerTimeControlStatus)s{return @"fake";}
 -(void)prepareCurrentStreamItem{prepares++;_prepareInProgress=YES;_preparingURL=_currentURL;_streamGeneration++;}
 -(void)fireState:(NSString*)s{lastState=s;}
+-(void)fireEvent:(NSString*)name withObject:(NSDictionary*)payload{if([name isEqualToString:@"ended"])lastEnded=payload;}
 -(void)setPlaybackState:(NSInteger)s{}
 -(NSArray*)activeNowPlayingInfoCenters{return @[[FakeInfoCenter new]];}
 -(void)reportTerminalPlaybackErrorOnce:(NSString*)s{}
@@ -151,8 +154,13 @@ int main(){@autoreleasepool{
  [stale metadataOutput:oldOutput didOutputTimedMetadataGroups:@[[AVTimedMetadataGroup new]] fromPlayerItemTrack:nil];
  out(@"PAUSED_SELECTION_DETACHES_METADATA",@(stale->_metadataOutput==nil&&stale->events==0));
  Probe *ended=[Probe new];ended->_playRequested=YES;ended->_preparedURL=ended->_currentURL;ended->_currentItem=[AVPlayerItem playerItemWithURL:[NSURL URLWithString:@"https://fixture/finite.mp3"]];
+ ended->_currentPlaybackId=@"track-2";ended->_preparedPlaybackId=@"track-1";
+ [ended handlePlaybackEnded:[NSNotification notificationWithName:AVPlayerItemDidPlayToEndTimeNotification object:ended->_currentItem]];
+ out(@"STALE_FINITE_END_IGNORED",@(ended->_playRequested&&ended->lastEnded==nil));
+ ended->_preparedPlaybackId=@"track-2";
  [ended handlePlaybackEnded:[NSNotification notificationWithName:AVPlayerItemDidPlayToEndTimeNotification object:ended->_currentItem]];
  out(@"FINITE_END_STOPS_INTENT",@(!ended->_playRequested&&ended->_stopped&&[ended->lastState isEqualToString:@"stopped"]));
+ out(@"FINITE_END_REPORTS_ID",ended->lastEnded[@"playbackId"]);
  Probe *manual=[Probe new];manual->_currentArtwork=[UIImage new];
  [manual setMetadata:@{@"title":@"New Manual Title",@"artwork":@"https://images.test/new.png"}];
  out(@"MANUAL_TITLE_PUBLISHED_BEFORE_IMAGE", @(manual->publishes));
@@ -200,6 +208,7 @@ result = subprocess.run([str(root/'ObjcProbe')], check=True, capture_output=True
 observed = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
 expected = {
  'CARPLAY_NULL_IDS_USE_LIVE_URL':'1', 'CARPLAY_NUMERIC_ID_RETAINED':'1', 'CARPLAY_NULL_URL_SAFE':'1', 'PAUSED_SELECTION_DETACHES_METADATA':'1', 'FINITE_END_STOPS_INTENT':'1',
+ 'STALE_FINITE_END_IGNORED': '1', 'FINITE_END_REPORTS_ID': 'track-2',
  'MANUAL_TITLE_PUBLISHED_BEFORE_IMAGE': '1',
  'CLEAR_IGNORES_OLD_IMAGE_RESULT': '1',
  'OMITTED_MANUAL_ARTWORK_PRESERVED': '1',
