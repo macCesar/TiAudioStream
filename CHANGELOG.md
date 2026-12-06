@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-05
+
 ### Added
 
 - Android and iOS can report position, duration, and seek availability for a finite source, and seek to a requested position.
