@@ -43,13 +43,13 @@ The iOS module includes Mac Catalyst support (`mac: true` in manifest). Mac Cata
 
 ## Installation
 
-### 1. Install 2.0.0 and declare it in `tiapp.xml`
+### 1. Install 2.0.1 and declare it in `tiapp.xml`
 
-Extract the ZIP for each platform you target at the root of your Titanium app. Each archive contains the `modules/` directory structure Titanium expects. Then declare the version in your app. [Android ZIP](android/dist/ti.audiostream-android-2.0.0.zip) · [iOS ZIP](ios/dist/ti.audiostream-iphone-2.0.0.zip)
+Extract the ZIP for each platform you target at the root of your Titanium app. Each archive contains the `modules/` directory structure Titanium expects. Then declare the version in your app. [Android ZIP](android/dist/ti.audiostream-android-2.0.1.zip) · [iOS ZIP](ios/dist/ti.audiostream-iphone-2.0.1.zip)
 
 ```xml
 <modules>
-  <module version="2.0.0">ti.audiostream</module>
+  <module version="2.0.1">ti.audiostream</module>
 </modules>
 ```
 
@@ -124,6 +124,7 @@ Configures the audio source. For a user-selected station, call `setStream()` and
 | :------------------- | :------------ | :------- | :--------------------------------------------------------------------------------------------------------------------------- |
 | `url`                | String        | Yes      | Direct audio stream, HLS (`.m3u8`), or a `.pls`/`.m3u` playlist (resolved automatically). SHOUTcast/Icecast URLs work as-is. |
 | `isLive`             | Boolean       | No       | Hides seek bar and shows live indicator on system controls. Default: `true`.                                                 |
+| `playbackId`         | String        | No       | App-supplied identifier for a finite source. Required to request progress or seek. Use a new identifier when starting another item. |
 | `autoUpdateMetadata` | Boolean       | No       | Update system controls from stream metadata. Defaults to `true` on each call to `setStream()`.                                |
 | `title`              | String        | No       | Initial title for lock screen / notification                                                                                 |
 | `artist`             | String        | No       | Initial artist for lock screen / notification                                                                                |
@@ -175,6 +176,14 @@ audioStream.hardStop()
 // or, on both platforms:
 audioStream.stop({ hard: true })
 ```
+
+#### `requestPlaybackProgress(playbackId)`
+
+Requests a snapshot from the native player for the active finite source (`isLive: false`). Listen for [`playbackprogress`](#playbackprogress) to receive it. Requests for a live source or an identifier that does not match the loaded source are ignored.
+
+#### `seekTo({ playbackId, positionMs })`
+
+Moves the active finite source to a position in milliseconds. Use the same identifier passed to `setStream()`. Enable seek controls once `playbackprogress` reports `seekable: true`. The module limits the position to the media duration.
 
 #### `setMetadata(options)`
 
@@ -336,6 +345,23 @@ Fires on playback state changes.
 | Property | Type   | Values                                               |
 | :------- | :----- | :--------------------------------------------------- |
 | `state`  | String | `playing`, `buffering`, `paused`, `stopped`, `error` |
+
+#### `ended`
+
+Fires when a finite source (`isLive: false`) reaches its natural end on Android or iOS. Manual stops, pauses, and errors do not emit this event. If you supplied `playbackId` to `setStream()`, the event includes that value so the app can match the completion to the current item before advancing a queue. The event also includes `positionMs` and, when available, `durationMs` in milliseconds.
+
+The app owns the queue. Use `ended` to select the next item and call `setStream()` and `start()` for that item.
+
+#### `playbackprogress`
+
+Reports a snapshot of a finite source following a progress request or a seek.
+
+| Property | Type | Description |
+| :------- | :--- | :---------- |
+| `playbackId` | String | Identifier supplied to `setStream()` |
+| `positionMs` | Number | Native player position in milliseconds when available |
+| `durationMs` | Number | Duration in milliseconds when known |
+| `seekable` | Boolean | Whether the loaded source currently supports seeking |
 
 #### `metadata`
 

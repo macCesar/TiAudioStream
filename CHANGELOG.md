@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Android and iOS can report position, duration, and seek availability for a finite source, and seek to a requested position.
+- The `ended` event identifies the finished finite source so the app can advance its queue. Each app still chooses the next item.
+
 ## [2.0.0] - 2026-11-10
 
 ### Fixed
