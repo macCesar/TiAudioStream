@@ -53,7 +53,7 @@ class PlaybackException extends Exception {
 public class JavaProbe {
  static long nextHardStopMarker; static Set<Long> pendingHardStopMarkers=new HashSet<>(); static final String EXTRA_HARD_STOP_MARKER="marker"; static boolean foregroundActive,hardStopPending; static final String ACTION_STOP="STOP",EXTRA_HARD_STOP="hard"; static final String COMMAND_TOKEN="private-token",EXTRA_COMMAND_TOKEN="commandToken";
  static final String LCAT="probe", EXTRA_AUTO_UPDATE_METADATA="auto",EXTRA_TITLE="title",EXTRA_ARTIST="artist",EXTRA_ARTWORK_URL="artworkUrl";
- String currentMimeType; String currentTitle="Manual title",currentArtist="Manual artist",currentUrl="https://radio.test/live";
+ String currentMimeType; Object playbackAutomotiveStation; String currentPlaybackId; void startAutomotivePlayback(boolean emitEvent){} String currentTitle="Manual title",currentArtist="Manual artist",currentUrl="https://radio.test/live";
  Object currentArtwork=new Object(); List<MetadataRule> titleRules,artistRules;
  String receivedTitle="",receivedArtist=""; Object receivedArtwork; boolean playbackFailed=false,hasAudioFocus=true; boolean sessionPublishedToSystemUi;boolean playbackRequested=true,controlsVisible=true,playlistPending=false; boolean isLive=true,resumeOnFocusGain=false;int published=0,notified=0,prepared=0;boolean autoUpdateMetadata=false;
  Object playerListener;Object createPlayerListener(long g){return new Object();} final Object playlistConnectionLock=new Object();HttpURLConnection playlistConnection;Future<?> playlistTask;

@@ -11,6 +11,16 @@ args = parser.parse_args()
 source = args.source.read_text()
 start = source.index('- (void)applyArtworkForStation:')
 method = source[start:source.index('\n}\n', start) + 2]
+def function(signature):
+    start = source.index(signature)
+    return source[start:source.index('\n}', start) + 2]
+
+sections = '\n'.join(function(signature) for signature in (
+    'static NSString *TiAudiostreamStationString(',
+    'static NSArray<NSString *> *TiAudiostreamCarPlayCategories(',
+    'static NSArray<CPListSection *> *TiAudiostreamCarPlaySections(',
+))
+
 preamble = r'''
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
@@ -25,6 +35,17 @@ preamble = r'''
 @property UIImage *image;
 @end
 @implementation CPListItem
+@end
+@interface CPListSection:NSObject
+@property NSArray<CPListItem *> *items;
+@property NSString *header;
+-(instancetype)initWithItems:(NSArray *)items header:(NSString *)header sectionIndexTitle:(NSString *)indexTitle;
+@end
+@implementation CPListSection
+-(instancetype)initWithItems:(NSArray *)items header:(NSString *)header sectionIndexTitle:(NSString *)indexTitle {
+ if ((self = [super init])) { _items = [items copy]; _header = [header copy]; }
+ return self;
+}
 @end
 static NSMutableArray *downloads;
 @interface TiAudiostreamContentLoader:NSObject
@@ -45,6 +66,7 @@ static UIImage *TiAudiostreamDecodeArtwork(NSData *data){
 '''
 main = r'''
 @end
+CATEGORY_FUNCTIONS
 static void complete(NSUInteger index, NSString *value){
  void(^completion)(NSData*,NSURLResponse*,NSError*)=downloads[index];
  completion([value dataUsingEncoding:NSUTF8StringEncoding],nil,nil);
@@ -53,6 +75,15 @@ static void complete(NSUInteger index, NSString *value){
 static void check(BOOL ok,NSString *name){printf("%s %s\n",ok?"PASS":"FAIL",name.UTF8String);if(!ok)exit(1);}
 int main(){@autoreleasepool{
  Probe *probe=[Probe new];CPListItem *item=[CPListItem new];
+ CPListItem *play=[CPListItem new], *first=[CPListItem new], *second=[CPListItem new], *third=[CPListItem new];
+ NSArray *categories=TiAudiostreamCarPlayCategories(@[@{@"category":@"Live"},@{@"category":@"Live"},@{@"category":@"Episodes"}]);
+ NSArray<CPListSection *> *grouped=TiAudiostreamCarPlaySections(@[first,second,third],categories,play);
+ check(grouped.count==3 && grouped[0].header==nil && [grouped[0].items isEqualToArray:@[play]],@"grouped CarPlay list starts with the transport row");
+ check([grouped[1].header isEqualToString:@"Live"] && [grouped[1].items isEqualToArray:@[first,second]] &&
+       [grouped[2].header isEqualToString:@"Episodes"] && [grouped[2].items isEqualToArray:@[third]],@"category headers preserve contiguous row order");
+ NSArray<CPListSection *> *flat=TiAudiostreamCarPlaySections(@[first,second],TiAudiostreamCarPlayCategories(@[@{},@{@"category":[NSNull null]}]),play);
+ check(flat.count==1 && flat[0].header==nil && [flat[0].items isEqualToArray:@[play,first,second]],@"no category preserves legacy flat layout");
+
  [probe applyArtworkForStation:@{@"id":@"a",@"artwork":@"https://image.test/a.png"} toItem:item];
  [probe applyArtworkForStation:@{@"id":@"b",@"artwork":@"https://image.test/b.png"} toItem:item];
  complete(1,@"B");complete(0,@"A");
@@ -77,6 +108,6 @@ int main(){@autoreleasepool{
 '''
 with tempfile.TemporaryDirectory(prefix='tiaudiostream-carplay-') as tmp:
     path = pathlib.Path(tmp)
-    (path/'probe.m').write_text(preamble + method + main)
+    (path/'probe.m').write_text(preamble + method + main.replace('CATEGORY_FUNCTIONS', sections))
     subprocess.run(['clang', '-fobjc-arc', '-framework', 'Foundation', '-framework', 'CoreGraphics', str(path/'probe.m'), '-o', str(path/'probe')], check=True)
     subprocess.run([str(path/'probe')], check=True)

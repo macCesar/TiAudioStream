@@ -53,7 +53,7 @@ class Handler {
  void post(Runnable r){tasks.add(r);} void drain(){Runnable r;while((r=tasks.poll())!=null)r.run();}
 }
 public class BufferingProbe {
- static final String LCAT="test"; String currentUrl,currentMimeType;
+ static final String LCAT="test"; String currentUrl,currentMimeType; Object playbackAutomotiveStation; String currentPlaybackId; void startAutomotivePlayback(boolean emitEvent){}
  boolean controlsVisible,playbackRequested,playbackFailed,playlistPending,isLive=true;
  boolean allowForeground=true; int lastStartId=1,sessionState;
  boolean hasAudioFocus=true; boolean serviceDestroyed; Object playerListener;Object createPlayerListener(long g){return new Object();} final Object playlistConnectionLock=new Object();HttpURLConnection playlistConnection;Future<?> playlistTask;ExecutorService playlistExecutor=Executors.newSingleThreadExecutor();

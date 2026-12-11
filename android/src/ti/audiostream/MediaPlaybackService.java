@@ -40,11 +40,13 @@ import androidx.annotation.OptIn;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
 import androidx.core.content.FileProvider;
+import androidx.media.utils.MediaConstants;
 import androidx.media.MediaBrowserServiceCompat;
 import androidx.media.app.NotificationCompat.MediaStyle;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.Timeline;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -159,7 +161,9 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 	        // property; read when the player is built, so set it before the first play.
 	        static volatile boolean sAllowCrossProtocolRedirects = true;
 	        private String currentUrl;
-	        private String currentPlaybackId;
+	private String currentPlaybackId;
+	private long mediaSessionDurationMs = -1;
+	private JSONObject playbackAutomotiveStation;
 		private String currentMimeType;
 		private static final class PlaybackSource {
 			final String url;
@@ -296,6 +300,13 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 		final boolean live = isLive;
 		return new Player.Listener() {
 		@Override
+		public void onTimelineChanged(Timeline timeline, int reason)
+		{
+			if (this != playerListener || serviceDestroyed || generation != streamGeneration.get() || playlistPending) return;
+			refreshMediaSessionDuration();
+		}
+
+		@Override
 		public void onPlaybackStateChanged(int playbackState)
 		{
 			if (this != playerListener || serviceDestroyed || generation != streamGeneration.get() || playlistPending) return;
@@ -309,6 +320,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 					break;
 
 				case Player.STATE_READY:
+					refreshMediaSessionDuration();
 					if (org.appcelerator.kroll.common.TiConfig.LOGD) DiagnosticLog.d(LCAT, "Player state: READY");
 					if (player != null && playbackRequested && hasAudioFocus && player.isPlaying()) {
 						updatePlaybackState(PlaybackStateCompat.STATE_PLAYING);
@@ -317,6 +329,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 					break;
 
 				case Player.STATE_ENDED:
+					boolean endedDuringPlayback = playbackRequested;
 					playbackRequested = false;
 					resumeOnFocusGain = false;
 					resetRetryLogic();
@@ -324,7 +337,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 					if (org.appcelerator.kroll.common.TiConfig.LOGD) DiagnosticLog.d(LCAT, "Player state: ENDED");
 					updatePlaybackState(PlaybackStateCompat.STATE_STOPPED);
 					AudiostreamModule.fireState("stopped");
-					if (!live && player != null) {
+					if (!live && endedDuringPlayback && player != null) {
 						AudiostreamModule.fireEnded(playbackId, player.getCurrentPosition(), player.getDuration());
 					}
 					break;
@@ -653,14 +666,21 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 
 	static void withPlayback(String playbackId, Consumer<MediaPlaybackService> action)
 	{
-		if (playbackId == null) return;
 		PLAYBACK_HANDLER.post(() -> {
 			MediaPlaybackService service = activeService;
-			if (service != null && service.player != null && !service.isLive && !service.playlistPending
-				&& playbackId.equals(service.currentPlaybackId) && service.player.getCurrentMediaItem() != null) {
-				action.accept(service);
-			}
+			if (service == null || service.player == null || service.isLive || service.playlistPending
+				|| service.currentPlaybackId == null || service.player.getCurrentMediaItem() == null) return;
+			if (playbackId == null ? service.playbackAutomotiveStation == null
+				: !playbackId.equals(service.currentPlaybackId)) return;
+			if (service.playbackAutomotiveStation != null && !service.hasActiveAutomotivePlayback()) return;
+			action.accept(service);
 		});
+	}
+
+	private boolean hasActiveAutomotivePlayback()
+	{
+		int state = player.getPlaybackState();
+		return controlsVisible && !playbackFailed && state != Player.STATE_ENDED && state != Player.STATE_IDLE;
 	}
 
 	private boolean canSeek()
@@ -671,7 +691,8 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 
 	void publishPlaybackProgress()
 	{
-		AudiostreamModule.firePlaybackProgress(currentPlaybackId, player.getCurrentPosition(), player.getDuration(), canSeek());
+		AudiostreamModule.firePlaybackProgress(currentPlaybackId, player.getCurrentPosition(), player.getDuration(),
+			canSeek(), playbackAutomotiveStation == null ? null : jsonToMap(playbackAutomotiveStation));
 	}
 
 	void seekTo(long positionMs)
@@ -956,7 +977,9 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 	{
 		currentUrl = intent.getStringExtra(EXTRA_URL);
 		currentPlaybackId = intent.getStringExtra(EXTRA_PLAYBACK_ID);
+		playbackAutomotiveStation = null;
 		currentMimeType = null;
+		mediaSessionDurationMs = -1;
 		isLive = intent.getBooleanExtra(EXTRA_IS_LIVE, true);
 		autoUpdateMetadata = intent.getBooleanExtra(EXTRA_AUTO_UPDATE_METADATA, true);
 		long generation = artworkGeneration.incrementAndGet();
@@ -1379,7 +1402,9 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 		currentUrl = streamUrl;
 		currentPlaybackId = null;
 		currentMimeType = null;
+		mediaSessionDurationMs = -1;
 		isLive = getStationBoolean(station, "isLive", true);
+		playbackAutomotiveStation = isLive ? null : station;
 		currentTitle = getStationString(station, "title", getStationString(station, "programName", localized("ti_audiostream_live_stream", "Live Stream")));
 		currentArtist = getStationString(station, "artist", getStationString(station, "stationName", getStationString(station, "subtitle", "")));
 	}
@@ -1498,12 +1523,8 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 		resetMetadataEventDedup();
 		persistCurrentAutomotiveStation();
 
-		currentUrl = streamUrl;
-		currentPlaybackId = null;
-		currentMimeType = null;
-		isLive = getStationBoolean(station, "isLive", true);
-		currentTitle = getStationString(station, "title", getStationString(station, "programName", localized("ti_audiostream_live_stream", "Live Stream")));
-		currentArtist = getStationString(station, "artist", getStationString(station, "stationName", getStationString(station, "subtitle", "")));
+		seedPlaybackFieldsFromStation(station);
+		if (playbackAutomotiveStation != null) startAutomotivePlayback(emitEvent);
 
 		long generation = artworkGeneration.incrementAndGet();
 		currentArtwork = null;
@@ -1520,8 +1541,8 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 		preparePlayback();
 		play();
 
-		if (emitEvent) {
-			AudiostreamModule.fireAutomotiveStationSelected(jsonToMap(station));
+		if (emitEvent && isLive) {
+			AudiostreamModule.fireAutomotiveStationSelected(jsonToMap(station), null);
 		}
 		return true;
 	}
@@ -1651,6 +1672,14 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 		AudiostreamModule.fireMetadata(title, artist, artwork, rawData);
 	}
 
+	private void startAutomotivePlayback(boolean emitEvent)
+	{
+		currentPlaybackId = java.util.UUID.randomUUID().toString();
+		if (emitEvent) {
+			AudiostreamModule.fireAutomotiveStationSelected(jsonToMap(playbackAutomotiveStation), currentPlaybackId);
+		}
+	}
+
 	private void play()
 	{
 		if (player == null) return;
@@ -1682,6 +1711,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 		playbackRequested = true;
 		playbackFailed = false;
 		controlsVisible = true;
+		if (playbackAutomotiveStation != null && currentPlaybackId == null) startAutomotivePlayback(true);
 		// setStream may have begun resolving while playback was stopped or paused.
 		if (playlistPending || player.getPlaybackState() == Player.STATE_BUFFERING) {
 			updatePlaybackState(PlaybackStateCompat.STATE_BUFFERING);
@@ -1935,6 +1965,15 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 		return Bitmap.createScaledBitmap(source, newW, newH, true);
 	}
 
+	private void refreshMediaSessionDuration()
+	{
+		long duration = !isLive && player != null ? player.getDuration() : -1;
+		long publishedDuration = duration > 0 ? duration : -1;
+		if (mediaSessionDurationMs == publishedDuration) return;
+		mediaSessionDurationMs = publishedDuration;
+		updateMediaSessionMetadata();
+	}
+
 	private void updateMediaSessionMetadata()
 	{
 		if (mediaSession == null) {
@@ -1952,6 +1991,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 			MediaMetadataCompat.Builder clearMetadata = new MediaMetadataCompat.Builder()
 				.putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
 				.putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
+				.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, mediaSessionDurationMs)
 				.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, null)
 				.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, null)
 				.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, null)
@@ -1959,20 +1999,13 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 				.putString(MediaMetadataCompat.METADATA_KEY_ART_URI, "")
 				.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI, "");
 
-			if (isLive) {
-				clearMetadata.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, -1);
-			}
-
 			mediaSession.setMetadata(clearMetadata.build());
 		}
 
 		MediaMetadataCompat.Builder metadata = new MediaMetadataCompat.Builder()
 			.putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
-			.putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist);
-
-		if (isLive) {
-			metadata.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, -1);
-		}
+			.putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
+			.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, mediaSessionDurationMs);
 
 		metadata.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, sessionArtwork);
 		metadata.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, sessionArtwork);
@@ -2262,7 +2295,10 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 	{
 		if (appIconBitmap == null || appIconBitmap.isRecycled()) {
 			try {
-				Drawable d = getPackageManager().getApplicationIcon(getPackageName());
+				int artworkId = getResources().getIdentifier("ti_audiostream_fallback_artwork", "drawable", getPackageName());
+				Drawable d = artworkId != 0
+					? getResources().getDrawable(artworkId, null)
+					: getPackageManager().getApplicationIcon(getPackageName());
 				if (d != null) {
 					appIconBitmap = Bitmap.createBitmap(APP_ICON_SIZE, APP_ICON_SIZE, Bitmap.Config.ARGB_8888);
 					Canvas canvas = new Canvas(appIconBitmap);
@@ -2408,11 +2444,18 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 	/** Build the single "resume last station" playable item shown for resume-on-connect. */
 	private MediaBrowserCompat.MediaItem buildResumeItem()
 	{
+		boolean live = getStationBoolean(currentAutomotiveStation, "isLive", true);
+		String title = live
+			? localized("ti_audiostream_resume_last_station", "Resume last station")
+			: localized("ti_audiostream_replay_last_item", "Play last item again");
+		String subtitle = live
+			? localized("ti_audiostream_last_station", "Last station")
+			: localized("ti_audiostream_last_item", "Last item");
 		MediaDescriptionCompat.Builder resume = new MediaDescriptionCompat.Builder()
 			.setMediaId(RESUME_MEDIA_ID)
-			.setTitle(localized("ti_audiostream_resume_last_station", "Resume last station"))
+			.setTitle(title)
 			.setSubtitle(getStationString(currentAutomotiveStation, "title",
-				getStationString(currentAutomotiveStation, "stationName", localized("ti_audiostream_last_station", "Last station"))));
+				getStationString(currentAutomotiveStation, "stationName", subtitle)));
 
 		String resumeArtwork = getStationString(currentAutomotiveStation, "artwork", null);
 		if (resumeArtwork != null && !resumeArtwork.isEmpty()) {
@@ -2456,6 +2499,13 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 					.setMediaId(stationId)
 					.setTitle(title)
 					.setSubtitle(subtitle);
+
+				String category = getStationString(station, "category", "");
+				if (!category.isEmpty()) {
+					Bundle extras = new Bundle();
+					extras.putString(MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE, category);
+					desc.setExtras(extras);
+				}
 
 				String artworkUrl = getStationString(station, "artwork", null);
 				if (artworkUrl != null && !artworkUrl.isEmpty()) {

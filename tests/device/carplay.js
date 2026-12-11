@@ -1,11 +1,15 @@
-/* Interactive CarPlay integration fixture; install only in a disposable simulator app. */
+/* Interactive automotive integration fixture for a dedicated test app. */
 const audio = require('ti.audiostream')
 const base = 'http://127.0.0.1:18766'
+const finiteBase = Ti.App.Properties.getString('auditBaseURL', 'http://127.0.0.1:18767')
+let automotivePlaybackId
 let stations
-const observed = { states: [], selections: [], actions: [] }
+const observed = { states: [], selections: [], actions: [], progress: [], ends: [] }
 const win = Ti.UI.createWindow({ backgroundColor: '#fff', layout: 'vertical' })
 const status = Ti.UI.createLabel({ text: 'CarPlay QA', color: '#111', top: 18, height: 70 })
-win.add(status)
+const scroll = Ti.UI.createScrollView({ layout: 'vertical', width: Ti.UI.FILL, height: Ti.UI.FILL })
+win.add(scroll)
+scroll.add(status)
 function record(kind, value) {
   observed[kind].push(value)
   status.text = kind + ': ' + JSON.stringify(value)
@@ -22,7 +26,7 @@ function catalog() {
 function button(title, callback) {
   const item = Ti.UI.createButton({ title, top: 10, height: 42, width: '90%' })
   item.addEventListener('click', callback)
-  win.add(item)
+  scroll.add(item)
 }
 button('1. Reset catalog', catalog)
 button('2. Play A', () => {
@@ -52,8 +56,29 @@ button('5. Pause', () => audio.pause())
 button('6. Soft stop', () => audio.stop())
 button('7. Resume', () => audio.start())
 button('8. Hard stop', () => audio.hardStop())
+button('9. Register finite fixtures', () => {
+  stations = [
+    { id: 'mp3', title: 'MP3 episode', streamUrl: finiteBase + '/finite/A.mp3', isLive: false },
+    { id: 'hls', title: 'HLS episode', streamUrl: finiteBase + '/hls/episode.m3u8', isLive: false },
+    { id: 'live', title: 'Live radio', streamUrl: finiteBase + '/stream/C.mp3', isLive: true }
+  ]
+  audio.setAutomotiveStations(stations)
+  record('actions', 'finite fixtures registered')
+})
+button('10. Discover active episode', () => audio.requestPlaybackProgress())
+button('11. Seek to 4 seconds', () => {
+  if (automotivePlaybackId) audio.seekTo({ playbackId: automotivePlaybackId, positionMs: 4000 })
+})
+audio.addEventListener('playbackprogress', event => {
+  if (event.station) automotivePlaybackId = event.playbackId
+  record('progress', event)
+})
+audio.addEventListener('ended', event => record('ends', event))
 audio.addEventListener('state', event => record('states', event.state))
-audio.addEventListener('automotivestationselected', event => record('selections', { id: event.station.id, source: event.source }))
+audio.addEventListener('automotivestationselected', event => {
+  automotivePlaybackId = event.playbackId
+  record('selections', { id: event.station.id, source: event.source, playbackId: event.playbackId })
+})
 audio.addEventListener('error', event => { status.text = 'ERROR: ' + event.message })
 win.open()
 catalog()

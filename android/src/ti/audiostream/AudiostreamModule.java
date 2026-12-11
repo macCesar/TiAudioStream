@@ -367,7 +367,7 @@ public class AudiostreamModule extends KrollModule
 	}
 
 	@Kroll.method
-	public void requestPlaybackProgress(String playbackId)
+	public void requestPlaybackProgress(@Kroll.argument(optional = true) String playbackId)
 	{
 		MediaPlaybackService.withPlayback(playbackId, MediaPlaybackService::publishPlaybackProgress);
 	}
@@ -379,6 +379,7 @@ public class AudiostreamModule extends KrollModule
 		double positionMs = ((Number) args.get("positionMs")).doubleValue();
 		if (!Double.isFinite(positionMs) || positionMs < 0) return;
 		String playbackId = TiConvert.toString(args.get("playbackId"), null);
+		if (playbackId == null) return;
 		MediaPlaybackService.withPlayback(playbackId, service -> service.seekTo(Math.round(positionMs)));
 	}
 
@@ -634,7 +635,7 @@ public class AudiostreamModule extends KrollModule
 		}
 	}
 
-	static void firePlaybackProgress(String playbackId, long positionMs, long durationMs, boolean seekable)
+	static void firePlaybackProgress(String playbackId, long positionMs, long durationMs, boolean seekable, Map<String, Object> station)
 	{
 		if (activeModule == null || !activeModule.hasListeners("playbackprogress")) return;
 
@@ -643,6 +644,10 @@ public class AudiostreamModule extends KrollModule
 		event.put("positionMs", positionMs);
 		if (durationMs > 0) event.put("durationMs", durationMs);
 		event.put("seekable", seekable);
+		if (station != null) {
+			event.put("station", new KrollDict(station));
+			event.put("source", AUTOMOTIVE_SOURCE_ANDROID_AUTO);
+		}
 		activeModule.fireEvent("playbackprogress", event);
 	}
 
@@ -760,7 +765,7 @@ public class AudiostreamModule extends KrollModule
 		}
 	}
 
-	public static void fireAutomotiveStationSelected(Map<String, Object> station)
+	public static void fireAutomotiveStationSelected(Map<String, Object> station, String playbackId)
 	{
 		if (activeModule == null || !activeModule.hasListeners("automotivestationselected")) {
 			return;
@@ -768,6 +773,7 @@ public class AudiostreamModule extends KrollModule
 
 		KrollDict event = new KrollDict();
 		event.put("source", AUTOMOTIVE_SOURCE_ANDROID_AUTO);
+		if (playbackId != null) event.put("playbackId", playbackId);
 		if (station != null) {
 			event.put("station", new KrollDict(station));
 		}

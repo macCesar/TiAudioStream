@@ -104,6 +104,7 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
   BOOL _isLive;
   NSString *_currentURL;
   NSString *_currentPlaybackId;
+  NSDictionary *_playbackAutomotiveStation;
   NSString *_preparedPlaybackId;
   // URL the loaded _currentItem was built from. setStream() defers preparation while
   // nothing plays, so _currentURL can point at a station the loaded item is NOT for.
@@ -212,10 +213,15 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
 
 - (void)setStream:(id)args
 {
+  [self setStream:args automotiveStation:nil];
+}
+
+- (void)setStream:(id)args automotiveStation:(NSDictionary *)station
+{
   if (![NSThread isMainThread]) {
     id copiedArgs = [args isKindOfClass:[NSDictionary class]] ? [NSDictionary dictionaryWithDictionary:args] : args;
     dispatch_async(dispatch_get_main_queue(), ^{
-      [self setStream:copiedArgs];
+      [self setStream:copiedArgs automotiveStation:station];
     });
     return;
   }
@@ -253,6 +259,7 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
   }
   _currentURL = requestedURL;
   _currentPlaybackId = [playbackId copy];
+  _playbackAutomotiveStation = [station copy];
   _isLive = [TiUtils boolValue:@"isLive" properties:args def:YES];
   BOOL autoUpdate = [TiUtils boolValue:@"autoUpdateMetadata" properties:args def:YES];
   if (_autoUpdateMetadata != autoUpdate) _automaticMetadataGeneration++;
@@ -345,7 +352,8 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
 #endif
 
   // Guard clause: If already playing, don't re-prepare or interrupt
-  if (_player.rate > 0 && _currentItem.status == AVPlayerItemStatusReadyToPlay) {
+  if (_player.rate > 0 && _currentItem.status == AVPlayerItemStatusReadyToPlay
+      && (!_currentPlaybackId || [_preparedPlaybackId isEqualToString:_currentPlaybackId])) {
 #if TARGET_OS_IOS
     [self ensureCarPlayOwnershipSessionForReason:@"start-already-playing"];
     [self updateNowPlaying];
@@ -367,7 +375,8 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
   // If the player is IDLE, has no valid item, or holds a different stream, prepare once and let
   // the async completion consume _pendingPlay. Calling prepare twice for the same URL can
   // replace the item that CarPlay just selected.
-  if (!_currentItem || !_player.currentItem || _currentItem.status == AVPlayerItemStatusFailed || !itemIsForCurrentURL) {
+  BOOL itemIsForCurrentPlayback = !_currentPlaybackId || [_preparedPlaybackId isEqualToString:_currentPlaybackId];
+  if (!_currentItem || !_player.currentItem || _currentItem.status == AVPlayerItemStatusFailed || !itemIsForCurrentURL || !itemIsForCurrentPlayback) {
     _pendingPlay = YES;
     if (_currentURL.length > 0) {
       [self prepareCurrentStreamItem];
@@ -477,11 +486,21 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
   CMTime duration = _currentItem.duration;
   if (CMTIME_IS_NUMERIC(position)) event[@"positionMs"] = @(CMTimeGetSeconds(position) * 1000);
   if (CMTIME_IS_NUMERIC(duration) && duration.value > 0) event[@"durationMs"] = @(CMTimeGetSeconds(duration) * 1000);
+  if (_playbackAutomotiveStation) {
+    event[@"station"] = _playbackAutomotiveStation;
+    event[@"source"] = TiAudiostreamAutomotiveSourceCarPlay;
+  }
   [self fireEvent:@"playbackprogress" withObject:event];
 }
 
 - (void)requestPlaybackProgress:(id)args
 {
+  if (!args || ([args isKindOfClass:[NSArray class]] && [args count] == 0)) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (self->_playbackAutomotiveStation) [self publishPlaybackProgress:self->_currentPlaybackId];
+    });
+    return;
+  }
   ENSURE_SINGLE_ARG(args, NSString);
   dispatch_async(dispatch_get_main_queue(), ^{
     [self publishPlaybackProgress:args];
@@ -502,9 +521,13 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
       return;
     }
     CMTime target = CMTimeMakeWithSeconds(MIN(value.doubleValue / 1000, CMTimeGetSeconds(self->_currentItem.duration)), 1000);
+    AVPlayerItem *item = self->_currentItem;
+    NSUInteger generation = self->_streamGeneration;
     [self->_player seekToTime:target toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
       dispatch_async(dispatch_get_main_queue(), ^{
-        if (finished) [self publishPlaybackProgress:playbackId];
+        if (finished && item == self->_currentItem && generation == self->_streamGeneration) {
+          [self publishPlaybackProgress:playbackId];
+        }
       });
     }];
   });
@@ -996,14 +1019,15 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
   return _currentURL ?: @"";
 }
 
-- (void)emitAutomotiveStationSelected:(NSDictionary *)station source:(NSString *)source
+- (void)emitAutomotiveStationSelected:(NSDictionary *)station playbackId:(NSString *)playbackId
 {
   if (![self _hasListeners:@"automotivestationselected"]) {
     return;
   }
 
   NSMutableDictionary *event = [NSMutableDictionary dictionary];
-  event[@"source"] = source ?: TiAudiostreamAutomotiveSourceCarPlay;
+  event[@"source"] = TiAudiostreamAutomotiveSourceCarPlay;
+  if (playbackId) event[@"playbackId"] = playbackId;
   if (station) {
     event[@"station"] = station;
   }
@@ -1042,14 +1066,16 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
     stream[@"artwork"] = artwork;
   }
 
-  [self setStream:stream];
+  NSString *playbackId = isLive ? nil : [NSUUID UUID].UUIDString;
+  if (playbackId) stream[@"playbackId"] = playbackId;
+  [self setStream:stream automotiveStation:playbackId ? station : nil];
   [self start:nil];
 #if TARGET_OS_IOS
   [self refreshPlayableContentManagerForReason:@"station-playback-started"];
 #endif
 
   if (emitEvent) {
-    [self emitAutomotiveStationSelected:station source:TiAudiostreamAutomotiveSourceCarPlay];
+    [self emitAutomotiveStationSelected:station playbackId:playbackId];
   }
 }
 

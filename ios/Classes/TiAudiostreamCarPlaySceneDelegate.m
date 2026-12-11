@@ -35,12 +35,47 @@ static NSString *TiAudiostreamStationString(id value) {
   return [value isKindOfClass:[NSString class]] ? value : nil;
 }
 
+static NSArray<NSString *> *TiAudiostreamCarPlayCategories(NSArray<NSDictionary *> *stations)
+{
+  NSMutableArray<NSString *> *categories = [NSMutableArray array];
+  for (NSDictionary *station in stations) {
+    if (![station isKindOfClass:[NSDictionary class]]) continue;
+    [categories addObject:TiAudiostreamStationString(station[@"category"]) ?: @""];
+  }
+  return categories;
+}
+
+static NSArray<CPListSection *> *TiAudiostreamCarPlaySections(NSArray<CPListItem *> *items,
+                                                             NSArray<NSString *> *categories,
+                                                             CPListItem *playPauseItem)
+{
+  NSMutableArray<CPListSection *> *sections = [NSMutableArray array];
+  NSMutableArray<CPListItem *> *rows = [NSMutableArray arrayWithObject:playPauseItem];
+  NSString *header = @"";
+  for (NSUInteger index = 0; index < items.count; index++) {
+    NSString *category = categories[index];
+    if (![category isEqualToString:header]) {
+      [sections addObject:[[CPListSection alloc] initWithItems:rows
+                                                        header:header.length ? header : nil
+                                             sectionIndexTitle:nil]];
+      rows = [NSMutableArray array];
+      header = category;
+    }
+    [rows addObject:items[index]];
+  }
+  [sections addObject:[[CPListSection alloc] initWithItems:rows
+                                                    header:header.length ? header : nil
+                                         sectionIndexTitle:nil]];
+  return sections;
+}
+
 @implementation TiAudiostreamCarPlaySceneDelegate {
   CPInterfaceController *_interfaceController;
   CPListTemplate *_rootTemplate;
   NSUInteger _pendingNowPlayingRequestID;
   NSMutableArray<CPListItem *> *_stationItems;
   NSArray<NSString *> *_stationItemIdentifiers;
+  NSArray<NSString *> *_stationCategories;
   NSCache<NSString *, UIImage *> *_artworkCache;
   NSMutableDictionary<NSString *, NSHashTable<CPListItem *> *> *_pendingArtwork;
   CPListItem *_playPauseItem;
@@ -298,6 +333,7 @@ static NSString *TiAudiostreamStationString(id value) {
   }
 
   _stationItems = [items mutableCopy];
+  _stationCategories = TiAudiostreamCarPlayCategories(stations);
   _stationItemIdentifiers = [identifiers copy];
 
   // No stations registered? Return empty so the template's empty view shows.
@@ -327,10 +363,7 @@ static NSString *TiAudiostreamStationString(id value) {
     }
   };
 
-  NSMutableArray<CPListItem *> *sectionItems = [NSMutableArray arrayWithObject:_playPauseItem];
-  [sectionItems addObjectsFromArray:items];
-
-  return @[ [[CPListSection alloc] initWithItems:sectionItems] ];
+  return TiAudiostreamCarPlaySections(items, _stationCategories, _playPauseItem);
 }
 
 - (void)refreshStationItemsInPlace API_AVAILABLE(ios(14.0))
@@ -339,11 +372,11 @@ static NSString *TiAudiostreamStationString(id value) {
   NSDictionary *currentStation = [TiAudiostreamModule persistedCurrentAutomotiveStation];
   NSArray<NSString *> *identifiers = [self stationIdentifiersFromStations:stations];
 
-  // Only a change in ROW COUNT forces a full updateSections rebuild — which resets the
-  // car's scroll position. Content changes (reordered stations, new URLs, renamed
-  // programs) are applied in place: the block below already rewrites every row's text,
-  // subtitle, artwork, userInfo and playing mark from the fresh stations array.
-  if (_stationItems.count == 0 || _stationItems.count != stations.count) {
+  // Updating the template sections resets scroll. Reuse the existing rows while the
+  // category boundaries and headings stay the same.
+  NSArray<NSString *> *categories = TiAudiostreamCarPlayCategories(stations);
+  if (_stationItems.count == 0 || _stationItems.count != stations.count ||
+      ![_stationCategories isEqualToArray:categories]) {
     if (_rootTemplate) {
       [_rootTemplate updateSections:[self buildRootSections]];
     }
