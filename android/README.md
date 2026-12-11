@@ -73,8 +73,7 @@ The module supplies Android Auto discovery and transport integration:
 - `meta-data` declaration and `intent-filter` in `timodule.xml`
 - Session token binding via `setSessionToken`
 
-For browsing before playback, register a station catalog with
-`setAutomotiveStations()` and update `setCurrentAutomotiveStation()` on selection.
+For browsing before playback, register a catalog of stations or on-demand items with `setAutomotiveStations()`. Call `setCurrentAutomotiveStation()` when the phone app selects a catalog item. Android Auto selections update it natively.
 The catalog also provides native next/previous when no JavaScript listener is active.
 See the [automotive API](../README.md#setautomotivestationsstations).
 
@@ -86,6 +85,13 @@ When connected to an Android Auto head unit, the car display shows:
 - Stream title and artist
 - Artwork when supplied. The receiver can choose between the embedded bitmap and the cached URI.
 - Transport controls: play, pause, stop, next, previous
+- Elapsed time, total duration, and a progress indicator for on-demand tracks once the duration is known. The head unit controls the bar’s appearance.
+
+### On-demand catalog playback
+
+Set `isLive: false` on each episode or song. Native selection assigns a `playbackId` and starts the item. Android Auto can also prepare an item before requesting Play. In that case Play assigns the ID when the service starts the item. Voice search and native next/previous use the same catalog. Pass a localized `category` on consecutive items to display them under one heading in Android Auto. The shortcut for a finite item starts it from the beginning and is labeled “Play last item again” by default.
+
+Android publishes the duration when Media3 knows it. The JavaScript progress and seek APIs work from the phone with the active playback ID. Use the [on-demand catalog example](../README.md#on-demand-audio-in-the-car) to synchronize the app and handle natural completion.
 
 ### Handling controls from Android Auto
 
@@ -145,7 +151,18 @@ loadStation(0)
 - The module limits network artwork to 8 MiB and decodes it near 1024 pixels for the notification. It scales a separate copy to 512 pixels for MediaSession. Catalog and resume entries use local cached URIs with read grants. The FileProvider stays private.
 - If artwork does not show over Bluetooth, the car stereo likely uses AVRCP 1.3 or below, which only transmits title and artist.
 
-Registered catalog stations also support native next/previous and voice search without a live JavaScript handler. Search selects only registered stations.
+Registered catalog stations also support native next/previous and voice search without a live JavaScript handler. Search selects only registered catalog items.
+
+### Square fallback artwork
+
+When a cover is available, the module uses it. When a cover is missing or fails to load, Android apps can provide an opaque square PNG named `ti_audiostream_fallback_artwork.png`.
+
+| Project type | Resource directory |
+| :----------- | :----------------- |
+| Classic | `platform/android/res/drawable-nodpi/` |
+| Alloy | `app/platform/android/res/drawable-nodpi/` |
+
+You can reuse artwork such as `DefaultIcon.png` by copying it to that resource with the fallback filename. This lets Android Auto apply its own frame to a square image. Apps without the resource continue to use the launcher icon, which may already have an adaptive mask.
 
 ## Testing
 
@@ -165,7 +182,7 @@ Without this, your app will not appear on the car head unit even if the module i
 
 1. Install DHU: Android Studio > SDK Manager > SDK Tools > check "Android Auto Desktop Head Unit Emulator"
 2. Enable developer mode on the phone, unlock it, and connect it by USB.
-3. Start DHU 2.x with `./desktop-head-unit --usb`. If you use ADB tunneling, start the head unit server on the phone and follow Google's port forwarding steps. [Official DHU setup](https://developer.android.com/training/cars/testing/dhu)
+3. In an interactive terminal, start DHU 2.x with `./desktop-head-unit --usb` and leave the process running. If you use ADB tunneling, start the head unit server on the phone and follow Google’s port forwarding steps. [Official DHU setup](https://developer.android.com/training/cars/testing/dhu)
 4. Open your app from the DHU's audio sources and exercise the station list and playback controls.
 
 ## Troubleshooting
@@ -181,6 +198,7 @@ Without this, your app will not appear on the car head unit even if the module i
 
 - Confirm that `setStream()` or `setMetadata()` includes an `artwork` URL
 - The URL must be reachable from the device (test it in a browser)
+- If the fallback has a second rounded outline inside the head unit’s frame, provide [square fallback artwork](#square-fallback-artwork).
 
 ### Controls do not respond
 

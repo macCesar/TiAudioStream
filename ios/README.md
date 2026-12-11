@@ -161,9 +161,15 @@ Once configured, CarPlay reads the same active stream metadata and playback stat
 ### What appears on CarPlay
 
 - Station list with artwork thumbnails, a Play/Pause row, and a single active station indicator
-- System Now Playing with title, artist, and artwork. Selecting a station keeps the app on its list.
+- The module publishes title, artist, and artwork to the system’s Now Playing surface. Selecting a station or episode keeps the app on its CarPlay list.
 - Transport controls exposed through MediaPlayer
 - The `remotecontrol` event fires normally from CarPlay interactions, with the same `action` values (`PLAY`, `PAUSE`, `STOP`, `NEXT`, `PREV`) as from the lock screen or Control Center
+
+### On-demand catalog playback
+
+Register episodes or songs with `setAutomotiveStations()` and `isLive: false`. On selection, the module starts playback and emits `automotivestationselected` with a `playbackId`. The phone app can use the ID to request progress, seek in the app, and match the `ended` event. See the [on-demand catalog example](../README.md#on-demand-audio-in-the-car).
+
+Set a localized `category` on consecutive items to group them under a CarPlay section header. The same field groups items in Android Auto. Keep the regular CarPlay list, Play/Pause row, and active item indicator when testing this flow. The progress and seek controls described here belong to the phone app.
 
 ### Limitations
 
@@ -172,7 +178,7 @@ Once configured, CarPlay reads the same active stream metadata and playback stat
 
 ## Testing CarPlay
 
-With Device Hub on Xcode 27.2, connect a physical iPhone to the Mac by USB and open CarPlay Simulator for that device. A simulated iPhone or a device paired only over the network cannot host this CarPlay session. Install a build signed with your approved entitlement, then select a station from the CarPlay list. Verify the active indicator, artwork, and transport controls. [Xcode 27.2 release notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-27_2-release-notes)
+With Device Hub on Xcode 27.2, connect a physical iPhone to the Mac by USB and open CarPlay Simulator for that device. An iPad, a simulated iPhone, or a device paired only over the network cannot host this CarPlay session. Install a build signed with your approved entitlement, then select a station from the CarPlay list. Verify the active indicator, artwork, and transport controls. [Xcode 27.2 release notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-27_2-release-notes)
 
 On older Xcode versions that provide the CarPlay external display in Simulator, run the app on an existing iOS simulator, then choose I/O → External Displays → CarPlay. Open the app on the CarPlay home screen and select a station. The app still needs its CarPlay entitlement. [Apple's Simulator guide](https://developer.apple.com/documentation/carplay/using-the-carplay-simulator)
 

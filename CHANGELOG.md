@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- On-demand items selected from CarPlay or Android Auto get a `playbackId` in `automotivestationselected`. Use it to request progress, seek from the app, and match `ended`. Call `requestPlaybackProgress()` without an ID to discover the active item after playback has started.
+- CarPlay and Android Auto use the same optional `category` field for localized catalog headings. Android Auto uses a replay label for the last on-demand item.
+- Android apps can provide a square `ti_audiostream_fallback_artwork` drawable for tracks without a cover. The launcher icon remains the default fallback.
+
+### Fixed
+
+- Android publishes each on-demand track’s duration to `MediaSession` once Media3 knows it. Android Auto uses the duration to display total time and fill the progress bar.
+
 ## [2.0.1] - 2026-12-05
 
 ### Added

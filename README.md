@@ -1,6 +1,6 @@
 # ti.audiostream
 
-Audio streaming module for Titanium SDK. It handles background playback, system media controls, and live metadata on Android and iOS through one API.
+Audio streaming module for Titanium SDK. It plays live radio, podcast episodes, and other on-demand audio with one Android and iOS API for background playback, metadata, and system media controls.
 
 <div align="center">
 
@@ -20,6 +20,7 @@ Audio streaming module for Titanium SDK. It handles background playback, system 
 
 - Same JavaScript API for Android (Media3 ExoPlayer) and iOS (AVPlayer)
 - Plays direct MP3/AAC and HLS (`.m3u8`) and resolves `.pls`/`.m3u` playlists automatically. Use SHOUTcast and Icecast URLs as supplied, including bare-root URLs such as `http://host:8000` and directory mounts.
+- On-demand playback with position, duration, in-app seeking, and a completion event
 - Metadata parsing from ICY headers, ID3 tags, and non-standard payloads (for example embedded JSON used by some stations)
 - Artwork updates for lock screen and notification/control surfaces, with automatic app icon fallback when no artwork is available
 - Audio focus and interruption handling (calls, Siri, other apps) with resume logic that respects manual pauses
@@ -123,8 +124,8 @@ Configures the audio source. For a user-selected station, call `setStream()` and
 | Parameter            | Type          | Required | Description                                                                                                                  |
 | :------------------- | :------------ | :------- | :--------------------------------------------------------------------------------------------------------------------------- |
 | `url`                | String        | Yes      | Direct audio stream, HLS (`.m3u8`), or a `.pls`/`.m3u` playlist (resolved automatically). SHOUTcast/Icecast URLs work as-is. |
-| `isLive`             | Boolean       | No       | Hides seek bar and shows live indicator on system controls. Default: `true`.                                                 |
-| `playbackId`         | String        | No       | App-supplied identifier for a finite source. Required to request progress or seek. Use a new identifier when starting another item. |
+| `isLive`             | Boolean       | No       | Use `false` for a podcast episode or other on-demand item. Defaults to `true`. Live mode sets the iOS Now Playing live indicator and leaves the Android media duration unavailable.                                                 |
+| `playbackId`         | String        | No       | App-supplied playback identifier. Required to request progress or seek for an on-demand item loaded with `setStream()`. Use a new ID when loading another item. |
 | `autoUpdateMetadata` | Boolean       | No       | Update system controls from stream metadata. Defaults to `true` on each call to `setStream()`.                                |
 | `title`              | String        | No       | Initial title for lock screen / notification                                                                                 |
 | `artist`             | String        | No       | Initial artist for lock screen / notification                                                                                |
@@ -177,17 +178,17 @@ audioStream.hardStop()
 audioStream.stop({ hard: true })
 ```
 
-#### `requestPlaybackProgress(playbackId)`
+#### `requestPlaybackProgress([playbackId])`
 
-Requests a snapshot from the native player for the active finite source (`isLive: false`). Listen for [`playbackprogress`](#playbackprogress) to receive it. Requests for a live source or an identifier that does not match the loaded source are ignored.
+Requests a snapshot from the native player for the active finite source (`isLive: false`). Listen for [`playbackprogress`](#playbackprogress) to receive it. Requests for a live source or an identifier that does not match the loaded source are ignored. Omit the argument to discover the active finite item started from the car catalog, for example when attaching listeners after playback started. The no-argument form is available in builds with the unreleased automotive playback changes. It responds when the current on-demand catalog item is loaded, including while paused. It may be silent during loading and does not respond for a stopped or completed item.
 
 #### `seekTo({ playbackId, positionMs })`
 
-Moves the active finite source to a position in milliseconds. Use the same identifier passed to `setStream()`. Enable seek controls once `playbackprogress` reports `seekable: true`. The module limits the position to the media duration.
+Moves the active finite source to a position in milliseconds. Use the identifier passed to `setStream()` or provided for the active car catalog item. Enable seek controls once `playbackprogress` reports `seekable: true`. The module limits the position to the media duration.
 
 #### `setMetadata(options)`
 
-Manually sets lock screen and notification metadata without changing the stream. Omitted fields are preserved. Title and artist publish immediately, independently of artwork downloading. Invalid or failed artwork uses the app icon fallback.
+Manually sets lock screen and notification metadata without changing the stream. Omitted fields are preserved. Title and artist publish immediately, independently of artwork downloading. Invalid or failed artwork uses the app icon fallback. Android apps can provide a [square fallback image](android/README.md#square-fallback-artwork).
 
 | Parameter | Type          | Description                                           |
 | :-------- | :------------ | :---------------------------------------------------- |
@@ -276,7 +277,7 @@ audioStream.setMetadataRules(null)
 
 #### `setAutomotiveStations(stations)`
 
-Registers the stations that Android Auto and CarPlay show when you open the app on the head unit. Without a catalog, the head unit can show the current "now playing" item during playback. Opening the app from the head unit with no active stream shows no stations. The module saves the list natively so it survives app termination.
+Registers the stations and on-demand items that Android Auto and CarPlay show when you open the app on the head unit. Without a catalog, the head unit can show the current "now playing" item during playback. Opening the app from the head unit with no active stream shows no stations. The module saves the list natively so it survives app termination.
 
 Pass an array of station objects, or `null` to clear:
 
@@ -288,7 +289,8 @@ Pass an array of station objects, or `null` to clear:
 | `subtitle`  | String  | Secondary line (e.g. frequency or slogan)                              |
 | `artist`    | String  | Optional; used for now-playing metadata                                |
 | `artwork`   | String  | Optional artwork URL; shown as the station's thumbnail in the car list |
-| `isLive`    | Boolean | Optional; default `true`                                               |
+| `isLive`    | Boolean | Optional. Use `false` for a finite item. Defaults to `true`. |
+| `category`  | String | Optional section heading for Android Auto and CarPlay. Pass localized text and keep items with the same heading together. |
 
 #### `setCurrentAutomotiveStation(station)`
 
@@ -348,7 +350,7 @@ Fires on playback state changes.
 
 #### `ended`
 
-Fires when a finite source (`isLive: false`) reaches its natural end on Android or iOS. Manual stops, pauses, and errors do not emit this event. If you supplied `playbackId` to `setStream()`, the event includes that value so the app can match the completion to the current item before advancing a queue. The event also includes `positionMs` and, when available, `durationMs` in milliseconds.
+Fires when a finite source (`isLive: false`) reaches its natural end on Android or iOS. Manual stops, pauses, and errors do not emit this event. If you supplied `playbackId` to `setStream()` or the module assigned one to a car catalog selection, the event includes that value so the app can match the completion to the current item before advancing a queue. The event also includes `positionMs` and, when available, `durationMs` in milliseconds.
 
 The app owns the queue. Use `ended` to select the next item and call `setStream()` and `start()` for that item.
 
@@ -358,10 +360,12 @@ Reports a snapshot of a finite source following a progress request or a seek.
 
 | Property | Type | Description |
 | :------- | :--- | :---------- |
-| `playbackId` | String | Identifier supplied to `setStream()` |
+| `playbackId` | String | Identifier supplied to `setStream()` or assigned to a finite car catalog selection |
 | `positionMs` | Number | Native player position in milliseconds when available |
 | `durationMs` | Number | Duration in milliseconds when known |
 | `seekable` | Boolean | Whether the loaded source currently supports seeking |
+| `station` | Object | Catalog item when playback was started from the car catalog |
+| `source` | String | `androidauto` or `carplay` for those catalog items |
 
 #### `metadata`
 
@@ -418,8 +422,9 @@ Fires when the driver selects a station from Android Auto or CarPlay. The module
 | :-------- | :----- | :------------------------------------------------------------------ |
 | `station` | Object | The selected station object (same shape you registered, incl. `id`) |
 | `source`  | String | Car surface that triggered it: `androidauto` or `carplay`                 |
+| `playbackId` | String | Present for a finite item in builds with the unreleased automotive playback changes. Use it for progress, in-app seeking, and matching `ended`. |
 
-Requires registering stations first with [`setAutomotiveStations()`](#setautomotivestationsstations).
+Requires registering stations first with [`setAutomotiveStations()`](#setautomotivestationsstations). A new finite selection gets a new ID, even if it uses the same URL. Pausing, resuming or retrying the item keeps its ID.
 
 #### `audiofocuschange` (Android)
 
@@ -600,11 +605,52 @@ The module registers as a `MediaBrowserService` so Android Auto discovers it as 
 
 For setup details, testing with Desktop Head Unit, and troubleshooting, see the [Android-specific documentation](android/README.md#android-auto).
 
+## On-demand audio in the car
+
+Register episodes or songs through the same catalog API used for radio. Each item needs a stable content `id`, a playable `streamUrl` and `isLive: false`. Use the direct audio URL from the podcast feed or an on-demand HLS playlist. A `.m3u8` URL can serve either on-demand or live audio.
+
+The following example uses the unreleased automotive playback changes.
+
+```javascript
+const audioStream = require('ti.audiostream')
+let activePlaybackId
+
+audioStream.addEventListener('automotivestationselected', ({ station, playbackId }) => {
+  activePlaybackId = playbackId
+  Ti.API.info('Selected from car catalog: ' + station.id)
+})
+
+audioStream.addEventListener('playbackprogress', (event) => {
+  if (!activePlaybackId && event.station) activePlaybackId = event.playbackId
+  if (event.playbackId !== activePlaybackId) return
+  // Display event.positionMs and event.durationMs when available.
+  // Enable in-app seeking when event.seekable is true.
+})
+
+audioStream.addEventListener('ended', ({ playbackId }) => {
+  if (playbackId !== activePlaybackId) return
+  activePlaybackId = undefined
+  // Update the app's queue or load the next episode.
+})
+
+audioStream.setAutomotiveStations([
+  { id: 'episode-1', title: 'Episode 1', streamUrl: 'https://example.com/episode-1.mp3', isLive: false },
+  { id: 'episode-2', title: 'Episode 2', streamUrl: 'https://example.com/episode-2.m3u8', isLive: false }
+])
+
+// Discover the active episode when attaching after the car started playback.
+audioStream.requestPlaybackProgress()
+```
+
+The native player starts the selection. Use the event to update your phone UI and query `requestPlaybackProgress(activePlaybackId)` while that UI is visible. The phone can then call `seekTo({ playbackId: activePlaybackId, positionMs })`. Android Auto displays elapsed and total time once the duration is known. Seeking directly from the head unit is outside this API.
+
+For listening reports, track the episode by its catalog ID and accumulate time in the `playing` state. Exclude pauses and buffering. A change in position can result from a seek. The module supplies playback events and position snapshots. Your app owns session records, reporting, and any persistence you need when JavaScript is unavailable.
+
 ## CarPlay
 
 The module uses MediaPlayer integration that CarPlay reads from, including `MPNowPlayingSession` on iOS 16+ and the shared Now Playing centers on older versions. In Titanium apps, CarPlay also requires the proper entitlement and `UIApplicationSceneManifest` entries in `tiapp.xml`.
 
-CarPlay lists the stations registered with [`setAutomotiveStations()`](#setautomotivestationsstations), with an `artwork` thumbnail for each station that has one. Selecting a station keeps the list open. Use the Play/Pause row at the top to control playback. The active station has a now-playing indicator and an "On Air" subtitle.
+CarPlay lists the stations registered with [`setAutomotiveStations()`](#setautomotivestationsstations), with an `artwork` thumbnail for each station that has one. Set `category` to group consecutive entries under a section header. Selecting a station keeps the list open. Use the Play/Pause row at the top to control playback. The active station has a now-playing indicator and an "On Air" subtitle.
 
 You can translate the Play/Pause row label, the "On Air" subtitle and the empty-list text. See [Localization](#localization).
 
@@ -617,13 +663,13 @@ For the step-by-step entitlement setup, testing with CarPlay Simulator, and trou
 | Title / Artist        | Yes (AVRCP 1.3+)             | Always       | Always                     |
 | Artwork               | Depends on AVRCP version     | When provided | When provided              |
 | App icon on head unit | No                           | Yes          | Yes                        |
-| Playback controls     | Basic (play/pause/next/prev) | Full         | Full                       |
-| Content browsing      | No                           | Station list | Station list               |
+| Playback controls     | Basic (play/pause/next/prev) | Play/pause/stop/next/prev | Play/Pause row and MediaPlayer remote commands |
+| Content browsing      | No                           | Station and on-demand list | Station and on-demand list |
 | Setup required        | None                         | None         | Apple entitlement approval |
 
 ### Artwork on car stereos
 
-On Android, the embedded MediaSession bitmap fits within 512 × 512 pixels to limit Binder transaction size. Authorized media consumers can read the separate cached image at up to 1024 pixels on its longest edge. Android Auto uses the media browser integration and the head unit chooses which representation to display. Over plain Bluetooth, the stereo's AVRCP support determines whether it can display artwork as well as title and artist. [Android artwork details](android/README.md#artwork-notes)
+On Android, the embedded MediaSession bitmap fits within 512 × 512 pixels to limit Binder transaction size. Authorized media consumers can read the separate cached image at up to 1024 pixels on its longest edge. Android Auto uses the media browser integration and the head unit chooses which representation to display. Over plain Bluetooth, the stereo's AVRCP support determines whether it can display artwork as well as title and artist. [Android artwork details](android/README.md#artwork-notes) · [Square fallback artwork](android/README.md#square-fallback-artwork)
 
 ## Localization
 
@@ -660,6 +706,8 @@ Add the keys to `app/i18n/<lang>/strings.xml` (Alloy) or `i18n/<lang>/strings.xm
 | `ti_audiostream_live_stream`         | `Live Stream`                                 | Fallback title for notification, lock screen and car list | Both     |
 | `ti_audiostream_resume_last_station` | `Resume last station`                         | Android Auto resume item                                   | Android  |
 | `ti_audiostream_last_station`        | `Last station`                                | Android Auto resume item subtitle                          | Android  |
+| `ti_audiostream_replay_last_item` | `Play last item again` | Android Auto shortcut for a finite item | Android |
+| `ti_audiostream_last_item` | `Last item` | Fallback subtitle for that shortcut | Android |
 | `ti_audiostream_channel_name`        | `Audio Streaming`                             | Notification channel name, in Android system settings      | Android  |
 | `ti_audiostream_channel_description` | `Audio streaming playback controls`           | Notification channel description                           | Android  |
 | `ti_audiostream_on_air`              | `On Air`                                      | Subtitle of the station currently playing in CarPlay       | iOS      |
@@ -719,7 +767,7 @@ Durable regression commands and device-test instructions are in [tests/README.md
 
 Detailed iOS binary diagnostics default to off (`TI_AUDIOSTREAM_DIAGNOSTICS=1` opts in at compile time and redacts URLs); Android debug/info logging follows Titanium's `TiConfig.LOGD`. JavaScript events remain enabled independently.
 
-Native builds are checked with Titanium 13.4.1.GA. Physical vehicle, Bluetooth, long suspension and OEM artwork acceptance require their own checks; automated method tests do not certify these surfaces.
+The automotive playback changes were built with Titanium 14.0.0.GA. See the [automotive test results](tests/README.md#automotive-verification) for the iPad and Android Auto runs. Native builds have also been checked with Titanium 13.4.1.GA. Physical vehicle, Bluetooth, long suspension and OEM artwork acceptance require their own checks; automated method tests do not certify these surfaces.
 
 When packaging a release, use `example/app.js` as the shared source for the sample in both archives. The Titanium 13.4.1.GA Android module builder omits the example, so include it at `modules/android/ti.audiostream/<version>/example/app.js` in the distribution ZIP.
 

@@ -50,3 +50,20 @@ Install the module ZIP in the disposable app before building. Run `second-pass.j
 Implementation, recorded results and remaining hardware acceptance: [SEGUNDA_PASADA.md](SEGUNDA_PASADA.md).
 
 Build the reader with `python3 tests/device/controller/build.py --output /tmp/tiaudio-controller.apk` and install it. Build the disposable target app with `controller-target.js` and the final module. With the phone unlocked, run `python3 tests/device/controller/run.py --fixture-evidence /tmp/tiaudiostream-silent --output /tmp/tiaudio-controller-results`. The runner needs one authorized ADB device and force-stops only the two disposable packages between cases. Check its results for playback and artwork as well as the MediaBrowser connection.
+
+## Finite playback from the car catalog
+
+Use the existing dedicated automotive test app with the module build and `device/carplay.js` as its entry point. Use the silent server above and set `auditBaseURL` to an address reachable from the device. On iOS, use the signed CarPlay test app and a physical iPhone in Device Hub. On Android, use Desktop Head Unit.
+
+Register the finite fixtures in the phone UI and select the MP3 episode in the car. Pause in the car, request the active episode from the phone, and seek to four seconds before resuming. Check `carplay-results.json` for the same `playbackId` in the selection, progress and single completion event, and a position near four seconds after seeking. Repeat with the HLS episode, then reselect it and check that it gets a new ID. Check that selecting live radio still plays and sends a selection without a playback ID. The test keeps CarPlay on the catalog and uses the phone for seeking.
+
+## Automotive verification
+
+| Target | Observed result |
+| :----- | :-------------- |
+| OPPO CPH2639 with Desktop Head Unit | The AI Stations Pilot catalog exposed 17 Ambient songs. Selecting a song started playback. Android Auto showed the elapsed time, total duration, and advancing progress bar. “Anticip” displayed the square fallback inside Android Auto’s own frame. |
+| iPad A16 with AI Stations Pilot | Playback, pause, and in-app seek worked. After seeking to 3:54 of a 3:55 track and resuming, the app advanced to “Anticip”. |
+| NotiGAPE with Desktop Head Unit | The localized live-stations heading and resume shortcut appeared. Selecting a station and pressing Next updated the program and artwork. In one attempt, Previous stayed on the same station. |
+| CarPlay | The iOS grouping regressions passed and NotiGAPE built for the iOS simulator. Catalog headings and selection on CarPlay still need testing with a signed app and a physical iPhone. |
+
+Both module builds used Titanium SDK 14.0.0.GA. The silent server was checked for finite MP3 byte ranges and HLS playlist and segment responses. The Desktop Head Unit runs used tracks from the Pilot catalog.
