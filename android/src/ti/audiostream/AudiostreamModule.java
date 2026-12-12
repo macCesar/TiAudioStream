@@ -252,6 +252,7 @@ public class AudiostreamModule extends KrollModule
 		intent.setAction(MediaPlaybackService.ACTION_SET_STREAM);
 		intent.putExtra(MediaPlaybackService.EXTRA_URL, url);
 		intent.putExtra(MediaPlaybackService.EXTRA_IS_LIVE, isLive);
+		intent.putExtra("contentId", TiConvert.toString(args.get("contentId"), null));
 		intent.putExtra(MediaPlaybackService.EXTRA_PLAYBACK_ID, TiConvert.toString(args.get("playbackId"), null));
 		intent.putExtra(MediaPlaybackService.EXTRA_AUTO_UPDATE_METADATA, autoUpdateMetadata);
 
@@ -364,6 +365,46 @@ public class AudiostreamModule extends KrollModule
 		intent.putExtra(MediaPlaybackService.EXTRA_HARD_STOP, hardStop);
 
 		startServiceSafely(intent);
+	}
+
+	@Kroll.method
+	public void setListeningAnalyticsEnabled(boolean enabled)
+	{
+		ListeningAnalytics.get(getContext()).enable(enabled);
+		if (enabled) MediaPlaybackService.captureCurrentPlayback();
+	}
+
+	@Kroll.method
+	public void requestListeningStats()
+	{
+		fireListening("listeningstats", ListeningAnalytics.get(getContext()).snapshot());
+	}
+
+	@Kroll.method
+	public Object[] getListeningHistory()
+	{
+		return ListeningAnalytics.get(getContext()).history();
+	}
+
+	@Kroll.method
+	public void removeListeningSession(String sessionId)
+	{
+		if (sessionId != null) ListeningAnalytics.get(getContext()).remove(sessionId);
+	}
+
+	@Kroll.method
+	public void clearListeningHistory()
+	{
+		ListeningAnalytics.get(getContext()).clear();
+	}
+
+	static void fireListening(String name, Map<String, Object> session)
+	{
+		AudiostreamModule module = activeModule;
+		if (module == null || !module.hasListeners(name)) return;
+		KrollDict event = new KrollDict();
+		event.put("session", session == null ? null : new KrollDict(session));
+		module.fireEvent(name, event);
 	}
 
 	@Kroll.method
@@ -484,14 +525,22 @@ public class AudiostreamModule extends KrollModule
 		startServiceSafely(intent);
 	}
 
+	/** @deprecated Use {@link #setCarCatalog(Object)} instead. */
+	@Deprecated
 	@Kroll.method
 	public void setAutomotiveStations(@Kroll.argument(optional = true) Object stations)
+	{
+		setCarCatalog(stations);
+	}
+
+	@Kroll.method
+	public void setCarCatalog(@Kroll.argument(optional = true) Object stations)
 	{
 		Intent intent = new Intent(getContext(), MediaPlaybackService.class);
 		intent.setAction(MediaPlaybackService.ACTION_SET_AUTOMOTIVE_STATIONS);
 
 		if (stations == null) {
-			if (DBG) DiagnosticLog.d(LCAT, "setAutomotiveStations: clearing stations");
+			if (DBG) DiagnosticLog.d(LCAT, "setCarCatalog: clearing stations");
 			intent.putExtra(MediaPlaybackService.EXTRA_AUTOMOTIVE_STATIONS, "");
 			startServiceSafely(intent);
 			return;
@@ -499,22 +548,30 @@ public class AudiostreamModule extends KrollModule
 
 		try {
 			JSONArray json = serializeAutomotiveStationsArray(stations);
-			if (DBG) DiagnosticLog.d(LCAT, "setAutomotiveStations: " + json.length() + " stations");
+			if (DBG) DiagnosticLog.d(LCAT, "setCarCatalog: " + json.length() + " stations");
 			intent.putExtra(MediaPlaybackService.EXTRA_AUTOMOTIVE_STATIONS, json.toString());
 			startServiceSafely(intent);
 		} catch (Exception e) {
-			DiagnosticLog.e(LCAT, "setAutomotiveStations: failed to serialize stations: " + e.getClass().getSimpleName());
+			DiagnosticLog.e(LCAT, "setCarCatalog: failed to serialize stations: " + e.getClass().getSimpleName());
 		}
 	}
 
+	/** @deprecated Use {@link #setCurrentCarItem(Object)} instead. */
+	@Deprecated
 	@Kroll.method
 	public void setCurrentAutomotiveStation(@Kroll.argument(optional = true) Object station)
+	{
+		setCurrentCarItem(station);
+	}
+
+	@Kroll.method
+	public void setCurrentCarItem(@Kroll.argument(optional = true) Object station)
 	{
 		Intent intent = new Intent(getContext(), MediaPlaybackService.class);
 		intent.setAction(MediaPlaybackService.ACTION_SET_CURRENT_AUTOMOTIVE_STATION);
 
 		if (station == null) {
-			if (DBG) DiagnosticLog.d(LCAT, "setCurrentAutomotiveStation: clearing current station");
+			if (DBG) DiagnosticLog.d(LCAT, "setCurrentCarItem: clearing current station");
 			intent.putExtra(MediaPlaybackService.EXTRA_CURRENT_AUTOMOTIVE_STATION, "");
 			startServiceSafely(intent);
 			return;
@@ -523,13 +580,13 @@ public class AudiostreamModule extends KrollModule
 		try {
 			Object serialized = serializeJsonValue(station);
 			if (!(serialized instanceof JSONObject)) {
-				DiagnosticLog.e(LCAT, "setCurrentAutomotiveStation: station must serialize to an object");
+				DiagnosticLog.e(LCAT, "setCurrentCarItem: station must serialize to an object");
 				return;
 			}
 			intent.putExtra(MediaPlaybackService.EXTRA_CURRENT_AUTOMOTIVE_STATION, serialized.toString());
 			startServiceSafely(intent);
 		} catch (Exception e) {
-			DiagnosticLog.e(LCAT, "setCurrentAutomotiveStation: failed to serialize station: " + e.getClass().getSimpleName());
+			DiagnosticLog.e(LCAT, "setCurrentCarItem: failed to serialize station: " + e.getClass().getSimpleName());
 		}
 	}
 
@@ -767,9 +824,11 @@ public class AudiostreamModule extends KrollModule
 
 	public static void fireAutomotiveStationSelected(Map<String, Object> station, String playbackId)
 	{
-		if (activeModule == null || !activeModule.hasListeners("automotivestationselected")) {
-			return;
-		}
+		AudiostreamModule module = activeModule;
+		if (module == null) return;
+		boolean selected = module.hasListeners("caritemselected");
+		boolean legacy = module.hasListeners("automotivestationselected");
+		if (!selected && !legacy) return;
 
 		KrollDict event = new KrollDict();
 		event.put("source", AUTOMOTIVE_SOURCE_ANDROID_AUTO);
@@ -777,7 +836,9 @@ public class AudiostreamModule extends KrollModule
 		if (station != null) {
 			event.put("station", new KrollDict(station));
 		}
-		activeModule.fireEvent("automotivestationselected", event);
+		if (selected) module.fireEvent("caritemselected", event);
+		// Deprecated since 2.1.0. Both names describe the same native selection.
+		if (legacy) module.fireEvent("automotivestationselected", new KrollDict(event));
 
 		if (DBG) {
 			if (DBG) DiagnosticLog.d(LCAT, "Automotive station selected event fired");

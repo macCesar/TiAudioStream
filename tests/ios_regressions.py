@@ -76,6 +76,8 @@ static NSMutableArray *pendingArtwork;
 static UIImage *TiAudiostreamDecodeArtwork(NSData *data){return [UIImage imageWithData:data];}
 @interface Probe:NSObject {
 @public
+ NSString *_contentId,*_listeningSource;
+ TiAudiostreamListening *_listening;
  FakePlayer *_player;
  BOOL _isLive, _stopped, _playRequested,_pendingPlay,_prepareInProgress,_carPlayOwnershipSessionRefreshed,_resumeOnInterruption,_autoUpdateMetadata;
  AVPlayerItemMetadataOutput *_metadataOutput; NSString *_lastEmittedState; NSString *_currentURL,*_currentTitle,*_currentArtist,*_preparingURL,*_preparedURL,*lastState,*_lastEmittedMetadataTitle,*_lastEmittedMetadataArtist,*_lastEmittedMetadataArtwork;AVPlayerItem *_currentItem;NSUInteger _streamGeneration;UIImage *_currentArtwork;
@@ -83,7 +85,7 @@ static UIImage *TiAudiostreamDecodeArtwork(NSData *data){return [UIImage imageWi
  int _retryCount,_maxRetries;double _retryDelay;NSTimer *_retryTimer;
  int starts,prepares,publishes,events;
  NSString *capturedTitle,*capturedArtist,*_currentPlaybackId,*_preparedPlaybackId;
- NSDictionary *lastEnded,*_playbackAutomotiveStation,*lastProgress,*lastSelection;
+ NSDictionary *lastEnded,*_playbackAutomotiveStation,*lastProgress,*lastSelection,*legacySelection; int selections,legacySelections;
 }
 -(void)handlePlaybackEnded:(NSNotification*)n;-(void)metadataOutput:(AVPlayerItemMetadataOutput*)output didOutputTimedMetadataGroups:(NSArray*)groups fromPlayerItemTrack:(AVPlayerItemTrack*)track;
 -(void)setStream:(id)args automotiveStation:(NSDictionary*)station;
@@ -98,8 +100,10 @@ static UIImage *TiAudiostreamDecodeArtwork(NSData *data){return [UIImage imageWi
 @end
 @implementation Probe
 -(instancetype)init{if((self=[super init])){_player=[FakePlayer new];_currentURL=@"https://radio.test/live";_retryDelay=0.01;_maxRetries=5;_autoUpdateMetadata=YES;}return self;}
+-(void)finishListening:(NSString *)reason{[_listening finish:reason];}
+-(void)captureListeningIfPlaying{}
 -(void)hardStop:(id)x{}
--(void)setCurrentAutomotiveStation:(id)x{}
+-(void)setCurrentCarItem:(id)x{}
 -(void)refreshPlayableContentManagerForReason:(id)x{}
 -(BOOL)_hasListeners:(NSString*)event{return YES;}
 -(void)primeSystemAudioOwnershipForPlaybackStart{starts++;}
@@ -111,14 +115,14 @@ static UIImage *TiAudiostreamDecodeArtwork(NSData *data){return [UIImage imageWi
 -(NSString*)timeControlStatusName:(AVPlayerTimeControlStatus)s{return @"fake";}
 -(void)prepareCurrentStreamItem{prepares++;_prepareInProgress=YES;_preparingURL=_currentURL;_streamGeneration++;}
 -(void)fireState:(NSString*)s{lastState=s;}
--(void)fireEvent:(NSString*)name withObject:(NSDictionary*)payload{if([name isEqualToString:@"ended"])lastEnded=payload;else if([name isEqualToString:@"playbackprogress"])lastProgress=payload;else if([name isEqualToString:@"automotivestationselected"])lastSelection=payload;}
+-(void)fireEvent:(NSString*)name withObject:(NSDictionary*)payload{if([name isEqualToString:@"ended"])lastEnded=payload;else if([name isEqualToString:@"playbackprogress"])lastProgress=payload;else if([name isEqualToString:@"automotivestationselected"]){legacySelection=payload;legacySelections++;}else if([name isEqualToString:@"caritemselected"]){lastSelection=payload;selections++;}}
 -(void)setPlaybackState:(NSInteger)s{}
 -(NSArray*)activeNowPlayingInfoCenters{return @[[FakeInfoCenter new]];}
 -(void)reportTerminalPlaybackErrorOnce:(NSString*)s{}
 -(void)fireError:(NSString*)s{}
 -(void)emitMetadataIfChangedWithTitle:(NSString*)t artist:(NSString*)a artwork:(NSString*)art raw:(NSDictionary*)r{events++;capturedTitle=t;capturedArtist=a;}
 """
-preamble += '\n'
+preamble = (repo/'ios/Classes/TiAudiostreamListening.h').read_text() + '\n' + preamble + '\n'
 cp_method=method(cp,'- (NSUInteger)indexOfCurrentStationInStations:')
 preamble=preamble.replace('@interface Probe:NSObject', method(cp,'static NSString *TiAudiostreamStationString(')+'\n'+'''static NSString *auditLiveURL;
 @interface TiAudiostreamModule:NSObject
@@ -170,6 +174,7 @@ int main(){@autoreleasepool{
  Probe *car=[Probe new];
  NSDictionary *station=@{@"id":@"episode",@"streamUrl":@"https://fixture/finite.mp3",@"isLive":@NO};
  [car playAutomotiveStation:station emitEvent:YES];
+ out(@"CARPLAY_EVENT_ALIASES",@(car->selections==1 && car->legacySelections==1 && [car->lastSelection isEqual:car->legacySelection] && [car->lastSelection[@"station"] isEqual:station]));
  NSString *firstId=car->lastSelection[@"playbackId"];
  [car playAutomotiveStation:station emitEvent:YES];
  NSString *secondId=car->lastSelection[@"playbackId"];
@@ -238,7 +243,7 @@ result = subprocess.run([str(root/'ObjcProbe')], check=True, capture_output=True
 observed = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
 expected = {
  'CARPLAY_NULL_IDS_USE_LIVE_URL':'1', 'CARPLAY_NUMERIC_ID_RETAINED':'1', 'CARPLAY_NULL_URL_SAFE':'1', 'PAUSED_SELECTION_DETACHES_METADATA':'1', 'FINITE_END_STOPS_INTENT':'1',
- 'CARPLAY_FINITE_RESELECTION':'1', 'CARPLAY_STALE_PROGRESS_IGNORED':'1', 'CARPLAY_LATE_PROGRESS':'1',
+ 'CARPLAY_EVENT_ALIASES':'1', 'CARPLAY_FINITE_RESELECTION':'1', 'CARPLAY_STALE_PROGRESS_IGNORED':'1', 'CARPLAY_LATE_PROGRESS':'1',
  'CARPLAY_FINITE_EOF':'1', 'CARPLAY_DUPLICATE_EOF_IGNORED':'1',
  'STALE_FINITE_END_IGNORED': '1', 'FINITE_END_REPORTS_ID': 'track-2',
  'MANUAL_TITLE_PUBLISHED_BEFORE_IMAGE': '1',

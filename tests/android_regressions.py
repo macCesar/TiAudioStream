@@ -51,6 +51,8 @@ class PlaybackException extends Exception {
  int errorCode; PlaybackException(int code,Throwable cause){super(cause);errorCode=code;}
 }
 public class JavaProbe {
+ static class Listening { void suspend(String state){} void finish(String reason){} }
+ Listening listening=new Listening();
  static long nextHardStopMarker; static Set<Long> pendingHardStopMarkers=new HashSet<>(); static final String EXTRA_HARD_STOP_MARKER="marker"; static boolean foregroundActive,hardStopPending; static final String ACTION_STOP="STOP",EXTRA_HARD_STOP="hard"; static final String COMMAND_TOKEN="private-token",EXTRA_COMMAND_TOKEN="commandToken";
  static final String LCAT="probe", EXTRA_AUTO_UPDATE_METADATA="auto",EXTRA_TITLE="title",EXTRA_ARTIST="artist",EXTRA_ARTWORK_URL="artworkUrl";
  String currentMimeType; Object playbackAutomotiveStation; String currentPlaybackId; void startAutomotivePlayback(boolean emitEvent){} String currentTitle="Manual title",currentArtist="Manual artist",currentUrl="https://radio.test/live";

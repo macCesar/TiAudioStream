@@ -286,6 +286,20 @@ function updateButtonStyles(activeKey) {
   })
 }
 
+// Opt in for this demo. Completed sessions remain readable after a missed event.
+audioStream.addEventListener('listeningstart', ({ session }) => {
+  Ti.API.info('Listening started: ' + session.sessionId)
+})
+audioStream.addEventListener('listeningend', ({ session }) => {
+  Ti.API.info('Seconds played: ' + session.listenedSeconds)
+})
+audioStream.addEventListener('listeningstats', ({ session }) => {
+  if (session) Ti.API.info('Current seconds: ' + session.listenedSeconds)
+})
+audioStream.setListeningAnalyticsEnabled(true)
+audioStream.requestListeningStats()
+Ti.API.info('Saved listening sessions: ' + audioStream.getListeningHistory().length)
+
 function loadStream(key, shouldStart) {
   currentStreamKey = key
   currentStream = STREAMS[key]
@@ -298,6 +312,7 @@ function loadStream(key, shouldStart) {
   artworkImage.applyProperties({ image: currentStream.artwork || null })
 
   const streamOpts = {
+    contentId: key,
     url: currentStream.url,
     isLive: currentStream.isLive,
     title: currentStream.title,
@@ -310,7 +325,7 @@ function loadStream(key, shouldStart) {
   audioStream.setStream(streamOpts)
 
   // Keep the car head unit's "now playing" / resume target in sync.
-  if (supportsAutomotive) audioStream.setCurrentAutomotiveStation(toAutomotiveStation(key))
+  if (supportsAutomotive) audioStream.setCurrentCarItem(toAutomotiveStation(key))
 
   if (shouldStart) audioStream.start()
 }
@@ -330,7 +345,7 @@ function getPrevKey() {
 // ANDROID AUTO / CARPLAY
 // =============================================================================
 // Feature-detect: these methods only exist on module builds with car support.
-const supportsAutomotive = typeof audioStream.setAutomotiveStations === 'function'
+const supportsAutomotive = typeof audioStream.setCarCatalog === 'function'
 
 // Map a STREAMS entry to the payload the car head unit expects.
 // NOTE: the URL field must be `streamUrl` (not `url`), and each station needs a
@@ -388,7 +403,7 @@ audioStream.addEventListener('remotecontrol', (e) => {
   if (e.action === 'PREV') loadStream(getPrevKey(), true)
 })
 
-audioStream.addEventListener('automotivestationselected', (e) => {
+audioStream.addEventListener('caritemselected', (e) => {
   // User tapped a station in the car's browse list. The module ALREADY started
   // playback natively — here we only sync the phone UI to match.
   const station = e.station || {}
@@ -420,6 +435,6 @@ win.open()
 // Register the station list so it shows up in the Android Auto / CarPlay browse
 // list — even when the app is launched cold from the car. The module persists
 // this natively, so the list survives the app being killed.
-if (supportsAutomotive) audioStream.setAutomotiveStations(buildAutomotiveStations())
+if (supportsAutomotive) audioStream.setCarCatalog(buildAutomotiveStations())
 
 loadStream(currentStreamKey, false)

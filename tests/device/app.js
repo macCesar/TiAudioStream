@@ -22,8 +22,8 @@ audio.addEventListener('error', event => { results.errors.push(event.message); s
 async function run() {
   await wait(1000)
   const stations = [{ id: 'fixture', title: 'Audit Station', artist: 'Manual Artist', streamUrl: base + '/live.mp3', artwork: base + '/cover.png' }]
-  audio.setAutomotiveStations(stations)
-  audio.setCurrentAutomotiveStation(stations[0])
+  audio.setCarCatalog(stations)
+  audio.setCurrentCarItem(stations[0])
   audio.setStream({ url: base + '/live.mp3', title: 'Manual Title', artist: 'Manual Artist', artwork: base + '/cover.png', autoUpdateMetadata: false })
   audio.start()
   await wait(7000)

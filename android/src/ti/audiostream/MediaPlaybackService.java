@@ -162,6 +162,9 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 	        static volatile boolean sAllowCrossProtocolRedirects = true;
 	        private String currentUrl;
 	private String currentPlaybackId;
+	private String contentId;
+	private String listeningSource = "app";
+	private ListeningAnalytics listening;
 	private long mediaSessionDurationMs = -1;
 	private JSONObject playbackAutomotiveStation;
 		private String currentMimeType;
@@ -313,6 +316,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 			if (!controlsVisible || (playbackFailed && playbackState == Player.STATE_IDLE)) return;
 			switch (playbackState) {
 				case Player.STATE_BUFFERING:
+					listening.suspend("buffering");
 					if (!playbackRequested || !hasAudioFocus) return;
 					if (org.appcelerator.kroll.common.TiConfig.LOGD) DiagnosticLog.d(LCAT, "Player state: BUFFERING");
 					updatePlaybackState(PlaybackStateCompat.STATE_BUFFERING);
@@ -329,6 +333,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 					break;
 
 				case Player.STATE_ENDED:
+					listening.finish("ended");
 					boolean endedDuringPlayback = playbackRequested;
 					playbackRequested = false;
 					resumeOnFocusGain = false;
@@ -360,11 +365,13 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 		public void onIsPlayingChanged(boolean isPlaying)
 		{
 			if (this != playerListener || serviceDestroyed || generation != streamGeneration.get() || playlistPending) return;
+			if (!isPlaying) listening.suspend(playbackRequested ? "buffering" : "paused");
 			if (!controlsVisible || playbackFailed) {
 				return;
 			}
 			if (isPlaying) {
 				if (!playbackRequested || !hasAudioFocus) return;
+				recordPlaying();
 				sessionPublishedToSystemUi = true;
 				resetRetryLogic();
 				updatePlaybackState(PlaybackStateCompat.STATE_PLAYING);
@@ -384,6 +391,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 		{
 			if (this != playerListener || serviceDestroyed || generation != streamGeneration.get() || playlistPending) return;
 			if (!playbackRequested) return;
+			listening.suspend("buffering");
 			playbackFailed = true;
 			DiagnosticLog.e(LCAT, "Player error (" + error.errorCode + "): " + error.getClass().getSimpleName());
 			
@@ -394,6 +402,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 			boolean isTerminalError = isTerminalPlaybackError(error);
 
 			if (isTerminalError) {
+				listening.finish("error");
 				playbackRequested = false;
 				DiagnosticLog.w(LCAT, "Terminal source error detected. Stopping player but keeping notification controls.");
 
@@ -638,6 +647,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 	public void onCreate()
 	{
 		super.onCreate();
+		listening = ListeningAnalytics.get(this);
 		activeService = this;
 		if (org.appcelerator.kroll.common.TiConfig.LOGD) DiagnosticLog.d(LCAT, "Service created");
 
@@ -662,6 +672,20 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 			updateMediaSessionMetadata();
 			updatePlaybackState(PlaybackStateCompat.STATE_PAUSED);
 		}
+	}
+
+	static void captureCurrentPlayback()
+	{
+		PLAYBACK_HANDLER.post(() -> {
+			MediaPlaybackService service = activeService;
+			if (service != null && service.player != null && service.player.isPlaying()
+				&& service.playbackRequested && !service.playlistPending) service.recordPlaying();
+		});
+	}
+
+	private void recordPlaying()
+	{
+		listening.playing(contentId, currentPlaybackId, currentTitle, currentArtist, isLive, listeningSource);
 	}
 
 	static void withPlayback(String playbackId, Consumer<MediaPlaybackService> action)
@@ -975,6 +999,9 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 
 	private void handleSetStream(Intent intent)
 	{
+		listening.finish("replaced");
+		contentId = intent.getStringExtra("contentId");
+		listeningSource = "app";
 		currentUrl = intent.getStringExtra(EXTRA_URL);
 		currentPlaybackId = intent.getStringExtra(EXTRA_PLAYBACK_ID);
 		playbackAutomotiveStation = null;
@@ -1399,6 +1426,9 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 		if (streamUrl == null || streamUrl.isEmpty()) {
 			return;
 		}
+		listening.finish("replaced");
+		contentId = getStationString(station, "id", null);
+		listeningSource = "androidauto";
 		currentUrl = streamUrl;
 		currentPlaybackId = null;
 		currentMimeType = null;
@@ -1755,6 +1785,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 
 	private void pause()
 	{
+		listening.suspend("paused");
 		playbackRequested = false;
 		resumeOnFocusGain = false;
 		resetRetryLogic();
@@ -1779,6 +1810,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 
 	private void stop()
 	{
+		listening.finish("stopped");
 		sessionPublishedToSystemUi = false;
 		if (org.appcelerator.kroll.common.TiConfig.LOGD) DiagnosticLog.d(LCAT, "Soft stop: pausing playback and hiding controls");
 		playbackRequested = false;
@@ -1804,6 +1836,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 
 	private void hardStop()
 	{
+		listening.finish("stopped");
 		sessionPublishedToSystemUi = false;
 		if (org.appcelerator.kroll.common.TiConfig.LOGD) DiagnosticLog.d(LCAT, "Hard stop: tearing down playback and service");
 		playbackRequested = false;
@@ -1888,6 +1921,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 	{
 		if (!playbackRequested) return;
 		if (retryCount >= MAX_RETRIES) {
+			listening.finish("error");
 			playbackRequested = false;
 			abandonAudioFocus();
 			DiagnosticLog.w(LCAT, "Max retries reached, stopping player logic");
@@ -2539,6 +2573,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 	@Override
 	public void onDestroy()
 	{
+		listening.finish("destroyed");
 		serviceDestroyed = true;
 		if (activeService == this) activeService = null;
 		cancelPlaylistResolution();

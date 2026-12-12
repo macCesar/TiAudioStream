@@ -7,6 +7,7 @@
 
 #import "TiAudiostreamDiagnostics.h"
 #import "TiAudiostreamModule.h"
+#import "TiAudiostreamListening.h"
 #import "TiAudiostreamContentLoader.h"
 #import "TiAudiostreamArtwork.h"
 #import "TiAudiostreamCarPlaySceneDelegate.h"
@@ -104,6 +105,9 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
   BOOL _isLive;
   NSString *_currentURL;
   NSString *_currentPlaybackId;
+  NSString *_contentId;
+  NSString *_listeningSource;
+  TiAudiostreamListening *_listening;
   NSDictionary *_playbackAutomotiveStation;
   NSString *_preparedPlaybackId;
   // URL the loaded _currentItem was built from. setStream() defers preparation while
@@ -166,6 +170,7 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
 {
   [super startup];
   TiAudiostreamActiveModule = self;
+  _listening = [[TiAudiostreamListening alloc] initWithDefaults:NSUserDefaults.standardUserDefaults];
 
   // Default: auto-update metadata from stream
   _autoUpdateMetadata = YES;
@@ -257,9 +262,12 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
     _carPlayOwnershipSessionRefreshed = NO;
 #endif
   }
+  [self finishListening:@"replaced"];
+  _contentId = station ? [TiUtils stringValue:@"id" properties:station] : [TiUtils stringValue:@"contentId" properties:args];
+  _listeningSource = station ? TiAudiostreamAutomotiveSourceCarPlay : @"app";
   _currentURL = requestedURL;
   _currentPlaybackId = [playbackId copy];
-  _playbackAutomotiveStation = [station copy];
+  _playbackAutomotiveStation = playbackId ? [station copy] : nil;
   _isLive = [TiUtils boolValue:@"isLive" properties:args def:YES];
   BOOL autoUpdate = [TiUtils boolValue:@"autoUpdateMetadata" properties:args def:YES];
   if (_autoUpdateMetadata != autoUpdate) _automaticMetadataGeneration++;
@@ -307,6 +315,7 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
   }
 
   if (hasReusableItem) {
+    [self captureListeningIfPlaying];
     TiAudiostreamDebugLog(@"[ti.audiostream] setStream reused active item for %@", requestedURL);
     if ([self hasNowPlayingPublishIntent]) {
       [self updateNowPlaying];
@@ -403,6 +412,7 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
     return;
   }
 
+  [_listening suspend:@"paused"];
   [self resetRetryLogic];
   _playRequested = NO;
   _pendingPlay = NO;
@@ -437,6 +447,7 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
     return;
   }
 
+  [self finishListening:@"stopped"];
   [self resetRetryLogic];
   _stopped = YES;
   _resumeOnInterruption = NO;
@@ -493,6 +504,64 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
   [self fireEvent:@"playbackprogress" withObject:event];
 }
 
+- (void)emitListening:(NSString *)name session:(NSDictionary *)session
+{
+  // A listener may immediately select another source. Finish the current
+  // player transition before allowing JavaScript to re-enter the module.
+  if (![self _hasListeners:name]) return;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [self fireEvent:name withObject:@{@"session": session ?: [NSNull null]}];
+  });
+}
+
+- (void)finishListening:(NSString *)reason
+{
+  NSDictionary *record = [_listening finish:reason];
+  if (record) [self emitListening:@"listeningend" session:record];
+}
+
+- (void)captureListeningIfPlaying
+{
+  if (_stopped || !_playRequested || !_currentItem || _player.currentItem != _currentItem ||
+      ![_preparedURL isEqualToString:_currentURL] || _player.timeControlStatus != AVPlayerTimeControlStatusPlaying) return;
+  NSMutableDictionary *source = [@{@"title": _currentTitle ?: @"", @"artist": _currentArtist ?: @"",
+    @"isLive": @(_isLive), @"source": _listeningSource ?: @"app"} mutableCopy];
+  if (_contentId) source[@"contentId"] = _contentId;
+  if (_currentPlaybackId) source[@"playbackId"] = _currentPlaybackId;
+  NSDictionary *record = [_listening playing:source];
+  if (record) [self emitListening:@"listeningstart" session:record];
+}
+
+- (void)setListeningAnalyticsEnabled:(id)args
+{
+  ENSURE_SINGLE_ARG(args, NSNumber);
+  BOOL enabled = [args boolValue];
+  NSDictionary *record = [_listening enable:enabled];
+  if (record) [self emitListening:@"listeningend" session:record];
+  if (enabled) dispatch_async(dispatch_get_main_queue(), ^{ [self captureListeningIfPlaying]; });
+}
+
+- (void)requestListeningStats:(id)unused
+{
+  [self emitListening:@"listeningstats" session:[_listening snapshot]];
+}
+
+- (NSArray *)getListeningHistory:(id)unused
+{
+  return [_listening history];
+}
+
+- (void)removeListeningSession:(id)args
+{
+  ENSURE_SINGLE_ARG(args, NSString);
+  [_listening remove:args];
+}
+
+- (void)clearListeningHistory:(id)unused
+{
+  [_listening clear];
+}
+
 - (void)requestPlaybackProgress:(id)args
 {
   if (!args || ([args isKindOfClass:[NSArray class]] && [args count] == 0)) {
@@ -542,6 +611,7 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
     return;
   }
 
+  [self finishListening:@"stopped"];
   TiAudiostreamDebugLog(@"[ti.audiostream] hardStop requested playRequested=%@ pending=%@ preparing=%@ rate=%.2f",
     _playRequested ? @"YES" : @"NO",
     _pendingPlay ? @"YES" : @"NO",
@@ -710,6 +780,11 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
 
 - (void)setAutomotiveStations:(id)args
 {
+  [self setCarCatalog:args];
+}
+
+- (void)setCarCatalog:(id)args
+{
   id stations = args;
   if ([args isKindOfClass:[NSArray class]]) {
     NSArray *argArray = (NSArray *)args;
@@ -733,7 +808,7 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
   }
 
   if (![stations isKindOfClass:[NSArray class]]) {
-    TiAudiostreamDebugLog(@"[ti.audiostream] setAutomotiveStations expected array payload, got %@", NSStringFromClass([stations class]));
+    TiAudiostreamDebugLog(@"[ti.audiostream] setCarCatalog expected array payload, got %@", NSStringFromClass([stations class]));
     return;
   }
 
@@ -763,6 +838,11 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
 
 - (void)setCurrentAutomotiveStation:(id)args
 {
+  [self setCurrentCarItem:args];
+}
+
+- (void)setCurrentCarItem:(id)args
+{
   id station = args;
   if ([args isKindOfClass:[NSArray class]]) {
     NSArray *argArray = (NSArray *)args;
@@ -782,7 +862,7 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
   }
 
   if (![station isKindOfClass:[NSDictionary class]]) {
-    TiAudiostreamDebugLog(@"[ti.audiostream] setCurrentAutomotiveStation expected dictionary payload, got %@", NSStringFromClass([station class]));
+    TiAudiostreamDebugLog(@"[ti.audiostream] setCurrentCarItem expected dictionary payload, got %@", NSStringFromClass([station class]));
     return;
   }
 
@@ -1021,9 +1101,9 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
 
 - (void)emitAutomotiveStationSelected:(NSDictionary *)station playbackId:(NSString *)playbackId
 {
-  if (![self _hasListeners:@"automotivestationselected"]) {
-    return;
-  }
+  BOOL selected = [self _hasListeners:@"caritemselected"];
+  BOOL legacy = [self _hasListeners:@"automotivestationselected"];
+  if (!selected && !legacy) return;
 
   NSMutableDictionary *event = [NSMutableDictionary dictionary];
   event[@"source"] = TiAudiostreamAutomotiveSourceCarPlay;
@@ -1031,7 +1111,9 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
   if (station) {
     event[@"station"] = station;
   }
-  [self fireEvent:@"automotivestationselected" withObject:event];
+  if (selected) [self fireEvent:@"caritemselected" withObject:event];
+  // Deprecated since 2.1.0. Both names describe the same native selection.
+  if (legacy) [self fireEvent:@"automotivestationselected" withObject:[event mutableCopy]];
 }
 
 - (void)playAutomotiveStation:(NSDictionary *)station emitEvent:(BOOL)emitEvent
@@ -1045,7 +1127,7 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
     return;
   }
 
-  [self setCurrentAutomotiveStation:station];
+  [self setCurrentCarItem:station];
 
   NSString *title = [TiUtils stringValue:@"title" properties:station def:[TiUtils stringValue:@"programName" properties:station def:TiAudiostreamLocalized(@"ti_audiostream_live_stream", @"Live Stream")]];
   NSString *artist = [TiUtils stringValue:@"artist" properties:station def:[TiUtils stringValue:@"stationName" properties:station def:[TiUtils stringValue:@"subtitle" properties:station def:@""]]];
@@ -1068,7 +1150,7 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
 
   NSString *playbackId = isLive ? nil : [NSUUID UUID].UUIDString;
   if (playbackId) stream[@"playbackId"] = playbackId;
-  [self setStream:stream automotiveStation:playbackId ? station : nil];
+  [self setStream:stream automotiveStation:station];
   [self start:nil];
 #if TARGET_OS_IOS
   [self refreshPlayableContentManagerForReason:@"station-playback-started"];
@@ -2194,6 +2276,7 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
     return;
   }
 
+  [self finishListening:@"error"];
   _terminalErrorReportedForCurrentItem = YES;
   [self fireState:@"error"];
   [self fireError:message ?: @"Playback error"];
@@ -2279,6 +2362,7 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
   if (_stopped || notification.object != _currentItem || ![_preparedURL isEqualToString:_currentURL]) return;
   NSString *playbackId = _preparedPlaybackId;
   if ((playbackId || _currentPlaybackId) && ![playbackId isEqualToString:_currentPlaybackId]) return;
+  [self finishListening:@"ended"];
   BOOL live = _isLive;
   AVPlayerItem *item = _currentItem;
   _preparedURL = nil; // start() must build a fresh item instead of resuming at EOF.
@@ -2400,6 +2484,9 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
 
 - (void)fireState:(NSString *)state
 {
+  if ([state isEqual:@"playing"]) [self captureListeningIfPlaying];
+  else if ([state isEqual:@"paused"] || [state isEqual:@"buffering"]) [_listening suspend:state];
+
   // Deduplicate: only emit on actual state transitions
   if ([state isEqualToString:_lastEmittedState]) {
     return;

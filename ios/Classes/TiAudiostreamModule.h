@@ -10,6 +10,11 @@
 @interface TiAudiostreamModule : TiModule
 
 // Public API
+- (void)setListeningAnalyticsEnabled:(id)args;
+- (void)requestListeningStats:(id)unused;
+- (NSArray *)getListeningHistory:(id)unused;
+- (void)removeListeningSession:(id)args;
+- (void)clearListeningHistory:(id)unused;
 - (void)setStream:(id)args;
 - (void)start:(id)unused;
 - (void)play:(id)unused;
@@ -18,8 +23,10 @@
 - (void)stop:(id)unused;
 - (void)setMetadata:(id)args;
 - (void)setMetadataRules:(id)args;
-- (void)setAutomotiveStations:(id)args;
-- (void)setCurrentAutomotiveStation:(id)args;
+- (void)setCarCatalog:(id)args;
+- (void)setAutomotiveStations:(id)args __attribute__((deprecated("Use setCarCatalog instead")));
+- (void)setCurrentCarItem:(id)args;
+- (void)setCurrentAutomotiveStation:(id)args __attribute__((deprecated("Use setCurrentCarItem instead")));
 
 // Properties
 @property (nonatomic, readonly) NSNumber *playing;

@@ -20,7 +20,7 @@ function catalog() {
     { id: 'a', title: 'QA A — RED', subtitle: 'Station A', streamUrl: base + '/live.mp3?id=a', artwork: base + '/slow-red.png', isLive: true },
     { id: 'b', title: 'QA B — BLUE', subtitle: 'Station B', streamUrl: base + '/live.mp3?id=b', artwork: base + '/blue.png', isLive: true }
   ]
-  audio.setAutomotiveStations(stations)
+  audio.setCarCatalog(stations)
   record('actions', 'catalog registered')
 }
 function button(title, callback) {
@@ -30,25 +30,25 @@ function button(title, callback) {
 }
 button('1. Reset catalog', catalog)
 button('2. Play A', () => {
-  audio.setCurrentAutomotiveStation(stations[0])
+  audio.setCurrentCarItem(stations[0])
   audio.setStream({ url: stations[0].streamUrl, title: stations[0].title, artist: 'CarPlay QA', artwork: stations[0].artwork, autoUpdateMetadata: false })
   audio.start()
 })
 button('3. Race: replace rows and artwork', () => {
   const nonce = Date.now()
-  audio.setAutomotiveStations([{ ...stations[0], artwork: base + '/slow-red.png?n=' + nonce }, stations[1]])
+  audio.setCarCatalog([{ ...stations[0], artwork: base + '/slow-red.png?n=' + nonce }, stations[1]])
   setTimeout(() => {
     stations = [
       { id: 'b', title: 'QA B — GREEN', subtitle: 'Reused first row', streamUrl: base + '/live.mp3?id=b', artwork: base + '/green.png', isLive: true },
       { id: 'a', title: 'QA A — YELLOW', subtitle: 'Reused second row', streamUrl: base + '/live.mp3?id=a', artwork: base + '/yellow.png', isLive: true }
     ]
-    audio.setAutomotiveStations(stations)
+    audio.setCarCatalog(stations)
     record('actions', 'race expected GREEN first / YELLOW second after slow RED finishes')
   }, 200)
 })
 button('4. Clear artwork', () => {
   stations = stations.map(station => ({ ...station, artwork: null }))
-  audio.setAutomotiveStations(stations)
+  audio.setCarCatalog(stations)
   audio.setMetadata({ artwork: null })
   record('actions', 'clear all artwork')
 })
@@ -62,7 +62,7 @@ button('9. Register finite fixtures', () => {
     { id: 'hls', title: 'HLS episode', streamUrl: finiteBase + '/hls/episode.m3u8', isLive: false },
     { id: 'live', title: 'Live radio', streamUrl: finiteBase + '/stream/C.mp3', isLive: true }
   ]
-  audio.setAutomotiveStations(stations)
+  audio.setCarCatalog(stations)
   record('actions', 'finite fixtures registered')
 })
 button('10. Discover active episode', () => audio.requestPlaybackProgress())
@@ -75,7 +75,7 @@ audio.addEventListener('playbackprogress', event => {
 })
 audio.addEventListener('ended', event => record('ends', event))
 audio.addEventListener('state', event => record('states', event.state))
-audio.addEventListener('automotivestationselected', event => {
+audio.addEventListener('caritemselected', event => {
   automotivePlaybackId = event.playbackId
   record('selections', { id: event.station.id, source: event.source, playbackId: event.playbackId })
 })

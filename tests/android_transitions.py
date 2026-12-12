@@ -48,6 +48,14 @@ java+='''
   boolean getBooleanExtra(String key,boolean fallback){return fallback;}
   boolean hasExtra(String key){return false;}
  }
+ static class Listening {
+  String reason,state;
+  void suspend(String value){state=value;}
+  void finish(String value){reason=value;}
+ }
+ Listening listening=new Listening();
+ String contentId,listeningSource;
+ void recordPlaying(){listening.state="playing";}
  String currentTitle,currentArtist,currentPlaybackId,playbackId;boolean autoUpdateMetadata,live=true;
  void handleSetMetadataRules(Intent intent){}
  JSONObject findAutomotiveStation(String id){return new JSONObject(id);}

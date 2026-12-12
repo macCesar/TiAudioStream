@@ -2,7 +2,7 @@
 const audio = require('ti.audiostream')
 const base = Ti.App.Properties.getString('auditBaseURL')
 if (Ti.Platform.osname !== 'android') Ti.App.idleTimerDisabled = true
-audio.setAutomotiveStations(['A','B','C'].map(id=>({id,title:'Station '+id,streamUrl:base+'/stream/'+id+'.mp3',artwork:base+'/cover.png'})))
+audio.setCarCatalog(['A','B','C'].map(id=>({id,title:'Station '+id,streamUrl:base+'/stream/'+id+'.mp3',artwork:base+'/cover.png'})))
 const out = {platform: Ti.Platform.osname, started: Date.now(), fixtureBase: base, checks: [], timings: [], events: [], complete: false}
 const win = Ti.UI.createWindow({backgroundColor:'#fff'}), label = Ti.UI.createLabel({color:'#111',text:'Silent regression run'})
 if(Ti.Platform.osname==='android')win.keepScreenOn=true;
