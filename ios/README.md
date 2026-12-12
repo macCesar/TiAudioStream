@@ -1,6 +1,6 @@
 # ti.audiostream - iOS
 
-Platform-specific details for the iOS implementation of `ti.audiostream`.
+`ti.audiostream` uses AVPlayer for playback on iOS.
 
 For the full API reference, see the [main README](../README.md).
 
@@ -8,19 +8,25 @@ The iOS package requires Titanium SDK 13.1.1.GA+ and iOS 15.0+. See the [source 
 
 ## iOS-specific behavior
 
+### Listening analytics
+
+On iPhone and iPad, the module measures listening time as AVPlayer changes playback state. For CarPlay selections, it records the catalog ID even for live stations. It saves the checkpoint and completed sessions in the app’s NSUserDefaults. See the [shared API and recovery example](../README.md#listening-analytics).
+
 ### Source completion and metadata
 
-The module accepts timed metadata only from the selected item's output and URL, including when you change stations while paused. At the end of the item it reports `stopped`. The next `start()` prepares a fresh item. AVPlayer opens direct audio and HLS URLs with recognized suffixes without a preliminary playlist request. The module still resolves extensionless URLs and station playlists. Call `setStream()`
-and `start()` consecutively for a user-selected station; no timer is required.
-Use `state` events to distinguish loading from confirmed playback.
+When the user selects a station, call `setStream()` and `start()` back to back. You don’t need a timer. Listen for `state` events to tell when loading ends and playback begins.
 
-CarPlay keeps the station list open and shares pending artwork downloads across rows with the same URL. If a row changes URL before its download finishes, it discards that image. Verify the result on a CarPlay display.
+AVPlayer opens direct audio and HLS URLs with recognized suffixes without first requesting a playlist. The module resolves extensionless URLs and station playlists. It accepts timed metadata only from the selected item’s output and URL, even if you change stations while paused.
+
+At the end of the item, the module reports `stopped`. The next `start()` prepares a fresh item.
+
+CarPlay keeps the station list open. Rows with the same artwork URL share a download. If a row’s URL changes before the download finishes, CarPlay discards the old image for that row. Verify this on a CarPlay display.
 
 ### Background audio
 
-Audio playback uses `AVAudioSession` with the Playback category, so audio continues when the screen locks or the app moves to the background.
+The module sets `AVAudioSession` to the Playback category so audio can continue when the screen locks or the app moves to the background.
 
-Background audio requires the `UIBackgroundModes` key in your `tiapp.xml` (inside `<ios><plist><dict>`):
+In `tiapp.xml`, add `UIBackgroundModes` inside `<ios><plist><dict>` to enable background audio.
 
 ```xml
 <key>UIBackgroundModes</key>
@@ -33,7 +39,7 @@ Without this, iOS suspends audio when the app goes to the background.
 
 ### Lock screen and system controls
 
-The module registers commands with `MPRemoteCommandCenter.sharedCommandCenter`:
+The module registers these commands with `MPRemoteCommandCenter.sharedCommandCenter`.
 
 - Play
 - Pause
@@ -46,14 +52,18 @@ These controls appear on the lock screen, in Control Center, and on Apple Watch 
 
 ### Audio interruption handling
 
-| Scenario                               | Behavior                                                          |
-| :------------------------------------- | :---------------------------------------------------------------- |
-| Interruption begins (phone call, Siri) | Playback pauses                                                   |
+| Scenario                               | Behavior                                                                   |
+| :------------------------------------- | :------------------------------------------------------------------------- |
+| Interruption begins (phone call, Siri) | Playback pauses                                                            |
 | Interruption ends                      | Playback resumes when the system allows it and playback is still requested |
 
-If the user manually pauses before or during the interruption, playback stays paused after the interruption ends. Pending retries also honor manual pause and stop.
+If the user pauses before or during an interruption, playback stays paused afterward. A manual pause or stop also cancels pending retries.
 
-The module resolves relative M3U and PLS entries against the response URL. AVPlayer handles HLS, including HLS served with a `.m3u` suffix. Changing URLs invalidates the previous resolution. Artwork downloads have an 8 MiB limit, a 15-second resource timeout and a 1024-pixel decode limit. The module publishes text metadata while the image loads. Detailed native diagnostics are off by default. Compile with `TI_AUDIOSTREAM_DIAGNOSTICS=1` to enable diagnostics with URLs redacted.
+The module resolves relative M3U and PLS entries against the response URL. Changing URLs invalidates the previous result. AVPlayer handles HLS even when the URL ends in `.m3u`.
+
+The module publishes text while artwork loads. It limits each image download to 8 MiB, sets a 15-second resource timeout, and decodes images at up to 1024 pixels.
+
+Detailed native diagnostics are off by default. Compile with `TI_AUDIOSTREAM_DIAGNOSTICS=1` to enable logs with URLs redacted.
 
 ### Mac Catalyst
 
@@ -61,13 +71,13 @@ The iOS module includes Mac Catalyst support (`mac: true` in manifest). See the 
 
 ## CarPlay
 
-CarPlay support is built into the module, but Titanium apps still need the CarPlay entitlement and scene manifest entries in `tiapp.xml`.
+To use the module’s built-in CarPlay support, request the CarPlay entitlement and add the scene manifest entries to `tiapp.xml`.
 
-At runtime, the module provides:
+The module includes the following CarPlay features.
 
 - CarPlay and window scene delegates for Titanium apps
-- A station browsing list backed by `setAutomotiveStations(...)`
-- Now-playing metadata published through MediaPlayer for the system's Now Playing surface
+- A station browsing list backed by `setCarCatalog(...)`
+- Title, artist, and artwork for the system’s Now Playing screen through MediaPlayer
 - `remotecontrol` events from CarPlay with the same `PLAY`, `PAUSE`, `STOP`, `NEXT`, and `PREV` actions used on the lock screen
 
 ### Setup
@@ -80,7 +90,7 @@ At runtime, the module provides:
 
 #### 2. Update your provisioning profile
 
-After Apple approves the entitlement:
+Wait for Apple to approve the entitlement before updating the profile.
 
 1. Go to [Apple Developer account](https://developer.apple.com/account) > Certificates, Identifiers & Profiles > Identifiers
 2. Select your app identifier
@@ -89,7 +99,7 @@ After Apple approves the entitlement:
 
 #### 3. Add entitlements to `tiapp.xml`
 
-Add the CarPlay Audio entitlement inside your `<ios>` section:
+Add the CarPlay Audio entitlement inside the `<ios>` section.
 
 ```xml
 <ios>
@@ -106,7 +116,7 @@ If your approved App ID and provisioning profile also include `com.apple.develop
 
 #### 4. Add the scene manifest (required for Titanium)
 
-CarPlay uses the iOS scene lifecycle. Add this inside `<ios><plist><dict>`:
+CarPlay uses the iOS scene lifecycle. Add the scene configuration inside `<ios><plist><dict>`.
 
 ```xml
 <key>UIApplicationSceneManifest</key>
@@ -145,7 +155,7 @@ Use the manifest above on every supported Titanium SDK version. On `13.3.0.GA+`,
 
 #### 5. Background audio (required)
 
-Background audio must already be enabled in your `tiapp.xml` (inside `<ios><plist><dict>`). This is the same configuration required for background playback:
+CarPlay requires the same background audio setting as regular playback. Check that your `tiapp.xml` includes this entry inside `<ios><plist><dict>`.
 
 ```xml
 <key>UIBackgroundModes</key>
@@ -156,29 +166,30 @@ Background audio must already be enabled in your `tiapp.xml` (inside `<ios><plis
 
 #### 6. Check the active stream
 
-Once configured, CarPlay reads the same active stream metadata and playback state that power the lock screen and Control Center.
+Check that CarPlay shows the same stream metadata and playback state as the lock screen and Control Center.
 
 ### What appears on CarPlay
 
 - Station list with artwork thumbnails, a Play/Pause row, and a single active station indicator
-- The module publishes title, artist, and artwork to the system’s Now Playing surface. Selecting a station or episode keeps the app on its CarPlay list.
+- The system’s Now Playing screen receives the title, artist, and artwork. When you select a station or episode, the app stays on the CarPlay list.
 - Transport controls exposed through MediaPlayer
-- The `remotecontrol` event fires normally from CarPlay interactions, with the same `action` values (`PLAY`, `PAUSE`, `STOP`, `NEXT`, `PREV`) as from the lock screen or Control Center
+- CarPlay sends the same `remotecontrol` event and `action` values (`PLAY`, `PAUSE`, `STOP`, `NEXT`, `PREV`) as the lock screen and Control Center.
 
 ### On-demand catalog playback
 
-Register episodes or songs with `setAutomotiveStations()` and `isLive: false`. On selection, the module starts playback and emits `automotivestationselected` with a `playbackId`. The phone app can use the ID to request progress, seek in the app, and match the `ended` event. See the [on-demand catalog example](../README.md#on-demand-audio-in-the-car).
+Register episodes or songs with `setCarCatalog()` and `isLive: false`. On selection, the module starts playback and emits `caritemselected` with a `playbackId`. The phone app can use the ID to request progress, seek in the app, and match the `ended` event. See the [on-demand catalog example](../README.md#on-demand-audio-in-the-car).
 
-Set a localized `category` on consecutive items to group them under a CarPlay section header. The same field groups items in Android Auto. Keep the regular CarPlay list, Play/Pause row, and active item indicator when testing this flow. The progress and seek controls described here belong to the phone app.
+Use the same localized `category` on consecutive items to group them under one heading in CarPlay and Android Auto. During testing, keep the CarPlay list, Play/Pause row, and active item indicator visible. Check progress and seeking on the phone.
 
 ### Limitations
 
-- Apple must approve the entitlement before CarPlay works
-- The entitlement is per-app, not per-module
+Apple must approve the CarPlay entitlement for each app before CarPlay works. Approval applies to the app, not the module.
 
 ## Testing CarPlay
 
-With Device Hub on Xcode 27.2, connect a physical iPhone to the Mac by USB and open CarPlay Simulator for that device. An iPad, a simulated iPhone, or a device paired only over the network cannot host this CarPlay session. Install a build signed with your approved entitlement, then select a station from the CarPlay list. Verify the active indicator, artwork, and transport controls. [Xcode 27.2 release notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-27_2-release-notes)
+In Xcode 27.2, connect a physical iPhone to the Mac by USB and open CarPlay Simulator for that iPhone in Device Hub. An iPad, a simulated iPhone, or a network-only connection won’t work.
+
+Install a build signed with the approved entitlement. Select a station from the CarPlay list and check the active indicator, artwork, and playback controls. [Xcode 27.2 release notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-27_2-release-notes)
 
 On older Xcode versions that provide the CarPlay external display in Simulator, run the app on an existing iOS simulator, then choose I/O → External Displays → CarPlay. Open the app on the CarPlay home screen and select a station. The app still needs its CarPlay entitlement. [Apple's Simulator guide](https://developer.apple.com/documentation/carplay/using-the-carplay-simulator)
 
@@ -198,12 +209,12 @@ Connect an iPhone to a CarPlay-compatible head unit (USB or wireless). The CarPl
 
 ### No metadata on CarPlay
 
-- Ensure `setStream()` or `setMetadata()` is called before or during playback
-- Check that the stream is actually playing (CarPlay needs an active Now Playing session)
-- Verify the scene manifest is present in the built `Info.plist`, not only in source `tiapp.xml`
+- Call `setStream()` or `setMetadata()` before or during playback
+- Check that audio is playing. CarPlay needs an active Now Playing session.
+- Check the scene manifest in the built `Info.plist` as well as the source `tiapp.xml`
 
 ### Controls do not respond
 
 - If your app listens for `remotecontrol`, handle `NEXT` and `PREV` there. Without a listener, the registered station list provides native next/previous behavior.
-- Play, pause, and stop are handled automatically by the module
+- The module handles play, pause, and stop automatically
 - If no controls appear at all, verify the `UIBackgroundModes: audio` configuration
