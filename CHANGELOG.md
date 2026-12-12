@@ -4,11 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-12
+
 ### Added
 
-- On-demand items selected from CarPlay or Android Auto get a `playbackId` in `automotivestationselected`. Use it to request progress, seek from the app, and match `ended`. Call `requestPlaybackProgress()` without an ID to discover the active item after playback has started.
+- Optional native listening analytics on Android and iOS. Call `requestListeningStats()` to receive `listeningstats`. Listen for `listeningstart` and `listeningend` or retrieve up to 500 completed records. Use `contentId` for app selections or the existing car catalog ID.
+- On-demand items selected from CarPlay or Android Auto get a `playbackId` in `caritemselected`. Use it to request progress, seek from the app, and match `ended`. Call `requestPlaybackProgress()` without an ID to discover the active item after playback has started.
 - CarPlay and Android Auto use the same optional `category` field for localized catalog headings. Android Auto uses a replay label for the last on-demand item.
 - Android apps can provide a square `ti_audiostream_fallback_artwork` drawable for tracks without a cover. The launcher icon remains the default fallback.
+
+### Deprecated
+
+- Use `setCarCatalog()`, `setCurrentCarItem()` and `caritemselected` in place of `setAutomotiveStations()`, `setCurrentAutomotiveStation()` and `automotivestationselected`. The old names work until a future release. The [migration guide](API.md#deprecated-car-catalog-names) covers event listeners.
 
 ### Fixed
 
