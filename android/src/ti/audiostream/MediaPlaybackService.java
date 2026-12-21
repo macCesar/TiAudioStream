@@ -237,6 +237,28 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 	private Handler mainHandler;
 	// Only accessed on the player thread (the main looper).
 	private static MediaPlaybackService activeService;
+	private static volatile double requestedVolume = 1.0;
+	private boolean ducked;
+
+	static double getRequestedVolume()
+	{
+		return requestedVolume;
+	}
+
+	static void setRequestedVolume(double gain)
+	{
+		requestedVolume = gain;
+		PLAYBACK_HANDLER.post(() -> {
+			MediaPlaybackService service = activeService;
+			if (service != null && !service.serviceDestroyed) service.applyVolume();
+		});
+	}
+
+	private void applyVolume()
+	{
+		if (player != null) player.setVolume((float) requestedVolume * (ducked ? 0.2f : 1f));
+	}
+
 	private static final Handler PLAYBACK_HANDLER = new Handler(Looper.getMainLooper());
 	private final ExecutorService playlistExecutor = Executors.newSingleThreadExecutor();
 	private Future<?> playlistTask;
@@ -265,7 +287,8 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 			case AudioManager.AUDIOFOCUS_GAIN:
 				hasAudioFocus = true;
 				if (player != null) {
-					player.setVolume(1.0f);
+					ducked = false;
+					applyVolume();
 					if (resumeOnFocusGain && playbackRequested) {
 						resumeOnFocusGain = false;
 						play();
@@ -290,7 +313,8 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 				}
 				break;
 			case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
-				if (player != null) player.setVolume(0.2f);
+				ducked = true;
+				applyVolume();
 				break;
 		}
 		AudiostreamModule.fireAudioFocusChange(focusChange);
@@ -744,6 +768,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 		player = new ExoPlayer.Builder(this)
 			.setMediaSourceFactory(mediaSourceFactory)
 			.build();
+		applyVolume();
 		player.setWakeMode(androidx.media3.common.C.WAKE_MODE_NETWORK);
 		playerListener = createPlayerListener(streamGeneration.get());
 		player.addListener(playerListener);
@@ -1892,6 +1917,10 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 			);
 		}
 
+		if (!hasAudioFocus && result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+			ducked = false;
+			applyVolume();
+		}
 		hasAudioFocus = (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
 		if (org.appcelerator.kroll.common.TiConfig.LOGD) DiagnosticLog.d(LCAT, "Audio focus request: " + (hasAudioFocus ? "granted" : "denied"));
 		return hasAudioFocus;
@@ -1900,6 +1929,7 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat
 	@SuppressWarnings("deprecation")
 	private void abandonAudioFocus()
 	{
+		ducked = false;
 		if (audioManager == null) {
 			return;
 		}

@@ -29,6 +29,7 @@
 - (void)setCurrentAutomotiveStation:(id)args __attribute__((deprecated("Use setCurrentCarItem instead")));
 
 // Properties
+@property (nonatomic, readwrite) NSNumber *volume;
 @property (nonatomic, readonly) NSNumber *playing;
 
 // Constants

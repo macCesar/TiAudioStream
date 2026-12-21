@@ -619,6 +619,20 @@ public class AudiostreamModule extends KrollModule
 		if (DBG) DiagnosticLog.d(LCAT, "allowCrossProtocolRedirects set to " + value);
 	}
 
+	@Kroll.getProperty
+	public double getVolume()
+	{
+		return MediaPlaybackService.getRequestedVolume();
+	}
+
+	@Kroll.setProperty
+	public void setVolume(Object value)
+	{
+		if (!(value instanceof Number)) return;
+		double gain = ((Number) value).doubleValue();
+		if (Double.isFinite(gain)) MediaPlaybackService.setRequestedVolume(Math.max(0, Math.min(1, gain)));
+	}
+
 	// ========== Service Helpers ==========
 
 	private void startServiceSafely(Intent intent)

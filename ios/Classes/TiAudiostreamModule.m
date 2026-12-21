@@ -92,6 +92,8 @@ static NSString *const TiAudiostreamAutomotiveStationsDidChangeNotification = @"
 static NSString *const TiAudiostreamDefaultsAutomotiveStationsKey = @"ti.audiostream.automotive.stations";
 static NSString *const TiAudiostreamDefaultsCurrentAutomotiveStationKey = @"ti.audiostream.automotive.currentStation";
 static NSString *const TiAudiostreamAutomotiveSourceCarPlay = @"carplay";
+// Keep the requested gain across player and module recreation in this process.
+static double TiAudiostreamVolume = 1.0;
 static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
 
 @interface TiAudiostreamModule () <AVPlayerItemMetadataOutputPushDelegate
@@ -357,6 +359,7 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
 #else
   if (!_player) {
     _player = [AVPlayer playerWithPlayerItem:nil];
+    _player.volume = self.volume.floatValue;
   }
 #endif
 
@@ -725,6 +728,27 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
 }
 
 #pragma mark - Properties
+
+- (NSNumber *)volume
+{
+  @synchronized([TiAudiostreamModule class]) {
+    return @(TiAudiostreamVolume);
+  }
+}
+
+- (void)setVolume:(NSNumber *)value
+{
+  if (![value isKindOfClass:[NSNumber class]] ||
+      CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID()) return;
+  double gain = value.doubleValue;
+  if (!isfinite(gain)) return;
+  @synchronized([TiAudiostreamModule class]) {
+    TiAudiostreamVolume = fmin(1.0, fmax(0.0, gain));
+  }
+  dispatch_async(dispatch_get_main_queue(), ^{
+    self->_player.volume = self.volume.floatValue;
+  });
+}
 
 - (id)playing
 {
@@ -1291,6 +1315,7 @@ static TiAudiostreamModule *TiAudiostreamActiveModule = nil;
   [session setActive:YES error:nil];
 
   _player = [AVPlayer playerWithPlayerItem:nil];
+  _player.volume = self.volume.floatValue;
   _player.automaticallyWaitsToMinimizeStalling = YES;
 
   if (@available(iOS 16.0, *)) {

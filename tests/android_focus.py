@@ -15,8 +15,10 @@ java=java.replace('public class FocusProbe {','''class AudioManager {
  interface OnAudioFocusChangeListener {void onAudioFocusChange(int change);}
 }
 public class FocusProbe {''')
-java=java.replace('void pause(){playing=false;}', 'void setVolume(float value){} void pause(){playing=false;}')
+java=java.replace('void pause(){playing=false;}', 'float volume; void setVolume(float value){volume=value;} void pause(){playing=false;}')
 java=java.replace('static void fireRemoteControl(int n)', 'static int focusEvents;static void fireAudioFocusChange(int n){focusEvents++;} static void fireRemoteControl(int n)')
+java+='static volatile double requestedVolume=1; boolean ducked;'+namespace['method']('private void applyVolume()')
+java+=namespace['method']('static void setRequestedVolume(').replace('MediaPlaybackService service','FocusProbe service')
 java+='\nvoid cancelPendingReconnect(){}\n'+namespace['method']('private void pause()')
 java+='\n'+namespace['method']('private final AudioManager.OnAudioFocusChangeListener audioFocusListener')+';\n'
 java=java.replace('org.appcelerator.kroll.common.TiConfig.LOGD','false')
@@ -24,6 +26,20 @@ java+=r'''
  public static void main(String[] args)throws Exception {
  FocusProbe p=new FocusProbe();
  try {
+ activeService=p;
+ setRequestedVolume(.5);PLAYBACK_HANDLER.drain();
+ check(p.player.volume==.5f,"requested gain");
+ p.audioFocusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK);
+ check(p.player.volume==.1f&&requestedVolume==.5,"relative duck");
+ setRequestedVolume(.8);PLAYBACK_HANDLER.drain();
+ check(Math.abs(p.player.volume-.16f)<.00001,"slider during duck");
+ p.audioFocusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN);
+ check(p.player.volume==.8f,"restore latest gain");
+ setRequestedVolume(0);PLAYBACK_HANDLER.drain();
+ p.audioFocusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK);
+ check(p.player.volume==0,"duck cannot unmute");
+ p.audioFocusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN);
+ check(p.player.volume==0,"focus gain cannot unmute");
  p.currentUrl="https://fixture/stream.mp3";p.playbackRequested=true;p.controlsVisible=true;p.hasAudioFocus=true;p.player.state=Player.STATE_BUFFERING;
  p.sessionState=PlaybackStateCompat.STATE_BUFFERING;AudiostreamModule.events.clear();
  p.audioFocusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT);
