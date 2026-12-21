@@ -8,6 +8,12 @@ The iOS package requires Titanium SDK 13.1.1.GA+ and iOS 15.0+. See the [source 
 
 ## iOS-specific behavior
 
+### Player volume (2.2.0)
+
+Connect a slider in your iPhone app to [`volume`](../API.md#player-volume) to adjust AVPlayer from 0 to 1 without changing the system volume. Each new app process starts at 1.
+
+The slider belongs to your app, so you can keep it on the phone screen when CarPlay connects. You don’t need `MPVolumeView`. Selecting a station or track in CarPlay keeps the same volume setting. The slider appears only on the phone.
+
 ### Listening analytics
 
 On iPhone and iPad, the module measures listening time as AVPlayer changes playback state. For CarPlay selections, it records the catalog ID even for live stations. It saves the checkpoint and completed sessions in the app’s NSUserDefaults. See the [shared API and recovery example](../README.md#listening-analytics).

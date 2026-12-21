@@ -52,11 +52,17 @@ The player retries temporary transport failures up to 5 times, waiting 3 seconds
 
 The player stops retrying if the resource is missing (404), the certificate is invalid, or the content is unsupported. Pausing, stopping, or changing stations cancels pending retries.
 
+### Player volume (2.2.0)
+
+Set [`volume`](../API.md#player-volume) to a value from 0 to 1 to adjust ExoPlayer without changing the device volume. Each new app process starts at 1. You can set the volume before playback without starting the service.
+
+If Android asks the player to lower the audio temporarily, the slider still works. For example, moving it to 50% immediately sets playback to 10% of full gain. When focus returns, the player uses the latest slider setting, even if the user moved it to zero.
+
 ### Audio focus handling
 
 | Scenario                                    | Behavior                                                                        |
 | :------------------------------------------ | :------------------------------------------------------------------------------ |
-| Transient loss with permission to duck      | Volume ducks to 20%                                                             |
+| Transient loss with permission to duck      | The player reduces volume to 20% of the current setting.                        |
 | Transient loss without ducking              | Playback pauses. It can resume on focus gain while playback is still requested. |
 | Permanent loss                              | Playback pauses and requires a new playback request.                            |
 | Manual pause or stop during an interruption | The manual command cancels automatic resume.                                    |

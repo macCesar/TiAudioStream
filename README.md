@@ -47,13 +47,13 @@ The iOS module includes Mac Catalyst support (`mac: true` in manifest). Mac Cata
 
 ## Installation
 
-### 1. Install 2.1.0 and declare it in `tiapp.xml`
+### 1. Install 2.2.0 and declare it in `tiapp.xml`
 
-Extract the [Android ZIP](android/dist/ti.audiostream-android-2.1.0.zip) or [iOS ZIP](ios/dist/ti.audiostream-iphone-2.1.0.zip) at the root of your Titanium app. Extract both if you target both platforms. Each archive includes the `modules/` directory structure Titanium expects. Declare the version in your app.
+Extract the [Android ZIP](android/dist/ti.audiostream-android-2.2.0.zip) or [iOS ZIP](ios/dist/ti.audiostream-iphone-2.2.0.zip) at the root of your Titanium app. Extract both if you target both platforms. Each archive includes the `modules/` directory structure Titanium expects. Declare the version in your app.
 
 ```xml
 <modules>
-  <module version="2.1.0">ti.audiostream</module>
+  <module version="2.2.0">ti.audiostream</module>
 </modules>
 ```
 
@@ -117,7 +117,32 @@ audioStream.start()
 
 Install the module in a Titanium Classic app. Copy the shared sample into `Resources/app.js` from the module's `example/` directory in either ZIP. On iOS, enable background audio as described above.
 
+For the 2.2.0 sample, also copy `demo-feed.json` and the `images/` folder into `Resources/`. Merge the English and Spanish strings from `example/i18n/` into the matching files under `i18n/` at the app root. Keep the folder structure so Titanium can find `images/default_artwork.png`. The 2.1.0 ZIPs contain the earlier sample.
+
 Press Play or pick a station. You can press the same button to pause while the stream loads. The sample logs playback states and retry errors and keeps the selected station in sync with the car catalog. To test CarPlay, enable the entitlement and configure the scenes. [Sample source](example/app.js) · [CarPlay setup](ios/README.md#carplay)
+
+#### Using the 2.2.0 sample
+
+The app remembers your last station and waits for you to press Play or select a station. If audio is already playing, opening the screen leaves it running. The screen stays awake while the sample is open.
+
+- **Stop** calls `stop()`. **Hard Stop** disconnects the stream. **Restart** calls `start()` on the current source, so it won’t interrupt a stream that’s already playing.
+- The slider controls [player volume](API.md#player-volume). A new process starts at full gain.
+- The player keeps the current image visible while it loads a replacement. A new song without a cover uses the station logo or the bundled image. The spinner appears over the image while audio buffers.
+- The log stays visible as you scroll. **Stats** lists saved listening sessions in chronological order and requests the current total separately. **Copy** copies the log to the clipboard. **Clear** clears the display and keeps the listening history.
+
+The first four stations are Radio Paradise, Groove Salad, Heart Radio UK and Jazz24. The other seven entries exercise specific cases.
+
+| Entry | What to check |
+| --- | --- |
+| The VIP Lounge 2 | Artist names such as “Mission, The” become “The Mission”. Title cleanup removes a trailing year and release suffix. |
+| JSON Feed Test | The app plays Radio Paradise with automatic metadata updates off. After a simulated 1.5-second delay, it reads [demo-feed.json](example/demo-feed.json) locally and calls `setMetadata()`. The console still shows the live tags. |
+| Reference Streams | Inspect HLS metadata and the original payload. |
+| Offline Test | The invalid address triggers error handling. Stop cancels retries. |
+| Radio Caroline | Test a direct SHOUTcast host and port with no path. |
+| Radio Caroline North | Follow the redirect to the mount point ending in a slash. |
+| El Heraldo | Follow a Radiojar redirect from HTTPS to HTTP. |
+
+Public streams can change. For HTTP sources and redirects, check your test app’s network policy and the [Android redirect setting](#transport-security-note-allowcrossprotocolredirects). The JSON test needs a network connection for audio only. If the file is missing or invalid, the sample logs the error and leaves the other stations available.
 
 ## API reference
 
@@ -335,6 +360,7 @@ Both methods work on Android Auto and CarPlay. Builds without car support omit t
 
 | Property                      | Type                | Description                                                                                                                       |
 | :---------------------------- | :------------------ | :-------------------------------------------------------------------------------------------------------------------------------- |
+| `volume`                      | Number (read/write) | [Player volume](API.md#player-volume) starts at 1 in each new process. Use `audioStream.volume = 0.5` for half gain. Available since 2.2.0. |
 | `playing`                     | Boolean (read-only) | `true` if audio is currently playing                                                                                              |
 | `allowCrossProtocolRedirects` | Boolean (Android)   | Follow cross-protocol redirects (HTTPS↔HTTP). Default `true`. Set before the playback service creates its player. See note below. |
 
@@ -865,7 +891,7 @@ Detailed iOS diagnostics are off by default. Compile with `TI_AUDIOSTREAM_DIAGNO
 
 The automotive playback changes were built with Titanium 14.0.0.GA. See the [automotive test results](tests/README.md#automotive-verification) for the iPad and Android Auto runs. Native builds also passed checks with Titanium 13.4.1.GA. Test vehicles, Bluetooth, extended suspension, and manufacturer-specific artwork behavior separately. Automated method tests don’t cover those cases.
 
-When packaging a release, use `example/app.js` as the shared source for the sample in both archives. The Titanium 13.4.1.GA Android module builder omits the example, so include it at `modules/android/ti.audiostream/<version>/example/app.js` in the distribution ZIP.
+When packaging a release, include the entire shared `example/` directory in both archives. The Titanium 13.4.1.GA and 14.0.0.GA Android module builders can omit it. Check for `modules/android/ti.audiostream/<version>/example/app.js` and its adjacent JSON, image and translation files in the distribution ZIP.
 
 ## License
 

@@ -19,6 +19,29 @@ Android tests require a JDK with `javac` and `java`. For iOS and CarPlay, use ma
 
 The tests compile selected production methods in temporary directories and use substitutes for the OS APIs they call. The content-loader test compiles the full Foundation loader and serves local HTTP responses. The checks cover publication, field retention, asynchronous cancellation, typed HLS sources, request limits, status classification, and row reuse. Test AVPlayer, MediaSession/Binder, and in-car behavior separately.
 
+## Classic example
+
+Run `node --test tests/example.test.js` to check the example with simulated Titanium events and a controlled clock. For device checks, [install the complete example](../README.md#run-the-example) and try each of the seven diagnostic entries.
+
+Check the first buffering and playing times after pressing Play. They include event delivery to JavaScript. Tap the same station twice while loading and check that only one request appears. Switch away from JSON Feed Test before 1.5 seconds elapse and verify that its test values never replace the next station’s metadata. Compare the log with the clipboard and check that Clear preserves the sessions listed under Stats. Reopen the app after stopping playback and verify that it selects the last station without starting it.
+
+## Player volume
+
+Install the 2.2.0 ZIP in a disposable Titanium Classic app. Use the sample app.js, JSON, images and i18n files. Copy `tests/device/volume.js` into Resources and add `require('volume')` at the end of the sample app.js. Allow the test app to make HTTP requests to 127.0.0.1.
+
+Run these commands in an empty directory to create a minute of silent audio and serve it locally.
+
+```sh
+ffmpeg -f lavfi -i anullsrc -t 60 test.mp3
+python3 -m http.server 18768 --bind 127.0.0.1
+```
+
+On Android, run `adb reverse tcp:18768 tcp:18768` for the test device before launching the app. Remove the forwarding rule after the test.
+
+Start the app in a fresh process. Open `volume.json` in the app’s data directory and verify that all 17 checks passed. The last check is `on demand after hard stop`.
+
+The silent recording tests the JavaScript bridge and playback lifecycle. To check the sound, play a radio station and move the slider. Listen for a change in loudness and verify that the device volume stays the same. Repeat with CarPlay connected, then switch stations from the car and check that the player keeps the same volume.
+
 ## Listening analytics
 
 On macOS, run the deterministic clock and persistence checks from the repository root.

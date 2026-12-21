@@ -2,7 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [2.2.0] - 2026-12-21
+
+### Added
+
+- Apps on Android and iOS can set `volume` from 0 to 1 without changing the device volume. The sample shows how to use a slider. After ducking, Android restores the most recent volume setting.
+- The Classic example remembers the last station, keeps the log visible and adds separate Stop, Hard Stop and Restart buttons. You can copy or clear the log and inspect listening history. The player keeps the artwork visible during buffering.
+- Five new diagnostic entries cover metadata cleanup, a local JSON feed, two SHOUTcast URL formats and an HTTPS to HTTP redirect.
 
 ## [2.1.0] - 2026-12-12
 

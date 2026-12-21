@@ -1,4 +1,4 @@
-# ti.audiostream 2.1.0 JavaScript API
+# ti.audiostream 2.2.0 JavaScript API
 
 [Playback](#playback) · [Progress and seeking](#progress-and-seeking) · [Metadata](#metadata) · [Car catalogs](#car-catalogs) · [Listening time](#listening-time) · [Events](#events) · [Properties](#properties) · [Constants](#constants)
 
@@ -234,8 +234,29 @@ The module handles play, pause and stop. If you register a `remotecontrol` liste
 
 | Property                      | Type                | Availability                                                                                                                                                         |
 | ----------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `volume`                     | Number, read/write  | [Player volume](#player-volume) on Android and iOS. Available since 2.2.0. Defaults to 1. |
 | `playing`                     | Boolean, read-only  | Both platforms. False while loading.                                                                                                                                 |
 | `allowCrossProtocolRedirects` | Boolean, read/write | Android only. Defaults to `true`, so an HTTPS request can redirect to unencrypted HTTP. Set to `false` before creating the player to block cross-protocol redirects. |
+
+### Player volume
+
+Set `audio.volume` before or during playback without changing the volume on the device or in the car. At 0, playback continues silently and listening time still counts if tracking is on. At 1, the player applies no attenuation.
+
+The player treats finite numbers below 0 as 0 and above 1 as 1. It ignores all other invalid values.
+
+Reading the property immediately returns the last level you set, even when Android temporarily lowers the volume. The setting survives pauses, stops (including hard stops) and retries. It also stays the same when you switch sources from the phone or the car.
+
+Each new app process starts at 1. To keep the user’s setting between launches, save it with `Ti.App.Properties` and restore it when the app starts.
+
+```javascript
+const slider = Ti.UI.createSlider({ min: 0, max: 100, value: audio.volume * 100 })
+slider.addEventListener('postlayout', function bindVolume() {
+  slider.removeEventListener('postlayout', bindVolume)
+  slider.value = audio.volume * 100
+  slider.addEventListener('change', e => { audio.volume = e.value / 100 })
+})
+win.add(slider) // Your phone app's window
+```
 
 ## Constants
 
@@ -260,9 +281,9 @@ Compare `event.focusChange` with these constants in an `audiofocuschange` listen
 
 | Constant                             | Player behavior                                                                    |
 | ------------------------------------ | ---------------------------------------------------------------------------------- |
-| `AUDIOFOCUS_GAIN`                    | Restores volume and resumes if playback is still requested after a temporary loss. |
+| `AUDIOFOCUS_GAIN`                    | Restores the latest volume setting. After a temporary loss, playback resumes unless the app or user paused or stopped it. |
 | `AUDIOFOCUS_LOSS`                    | Pauses until the user requests playback again.                                     |
 | `AUDIOFOCUS_LOSS_TRANSIENT`          | Pauses while waiting for focus to return.                                          |
-| `AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK` | Lowers volume to 20%.                                                              |
+| `AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK` | Reduces playback volume to 20% of the current setting until focus returns. |
 
 For setup and testing, see the [Android guide](android/README.md) and [iOS guide](ios/README.md).
